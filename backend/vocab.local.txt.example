@@ -1,0 +1,11 @@
+# Per-machine custom vocabulary for Deepgram keyterm boosting.
+# Copy this file to `vocab.local.txt` (same dir) and add one term per line.
+# Lines starting with '#' and blank lines are ignored. This file is gitignored.
+#
+# Add the products, internal repo names, services, and people you dictate often
+# so the STT engine spells them right instead of guessing.
+#
+# Examples:
+# Acme Dashboard
+# payments-svc
+# Jane Doe

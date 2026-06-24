@@ -1,0 +1,40 @@
+node_modules/
+dist/
+.build/
+.DS_Store
+.env
+.env.local
+.env.*.local
+backend/vocab.local.txt
+.run/
+*.log
+backend/dist/
+mobile-pwa/dist/
+mac-widget/.build/
+mac-widget/.swiftpm/
+mac-widget/build/
+.vite/
+**/*-firebase-adminsdk-*.json
+
+# Build artifacts
+/Air Prompt.app/
+/Air Prompt.dmg
+/Launch Air Prompt.command
+/.airprompt/Air Prompt Widget.app/
+/dist/
+*.app/
+*.dmg
+
+# Local tooling / secrets (never publish)
+.claude/
+.run/demo-config.json
+demo-config.json
+
+# Android build artifacts
+android-companion/.gradle/
+android-companion/**/build/
+android-companion/build/
+android-companion/local.properties
+*.apk
+*.aab
+.gradle/

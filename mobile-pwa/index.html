@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Air Prompt</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#050505" />
+  </head>
+  <body>
+    <main class="shell">
+      <section id="record-view" class="card" hidden>
+        <div class="topline">
+          <span class="brand">Air Prompt</span>
+          <span id="status" class="status">Idle</span>
+        </div>
+        <div class="mode-switch" role="tablist" aria-label="Output mode">
+          <button id="mode-raw" class="mode-option" type="button" role="tab" aria-selected="false">Raw</button>
+          <button id="mode-prompt" class="mode-option active" type="button" role="tab" aria-selected="true">Prompt</button>
+        </div>
+        <div class="visualizer-container">
+          <canvas id="visualizer"></canvas>
+        </div>
+        <button id="talk-btn" class="mic">Speak</button>
+        <div class="transcript-container">
+          <p id="interim" class="transcript">Tap Speak to start, tap Stop when done.</p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
