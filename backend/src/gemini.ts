@@ -27,6 +27,16 @@ export interface CleanerOptions {
   model: string;
   fetch?: typeof fetch;
   retries?: number;
+  // Hard stop per attempt. After an idle stretch the first request can stall
+  // (stale keep-alive socket, slow DNS, a Gemini hiccup) with no natural bound —
+  // Node's fetch default is 300s. Without this the Mac sits on its processing
+  // spinner forever (no `final` arrives) and only the 30s client watchdog rescues
+  // it into a raw paste. Aborting fast lets the retry run on a fresh connection.
+  timeoutMs?: number;
+  // Overall ceiling across all attempts. Must stay under the Mac's 30s processing
+  // watchdog so the cleaner always resolves (cleaned or thrown) before the client
+  // gives up — otherwise a slow `final` lands on a socket the Mac already replaced.
+  totalBudgetMs?: number;
 }
 
 export class CleanerError extends Error {
@@ -38,6 +48,8 @@ export class CleanerError extends Error {
 export function createCleaner(opts: CleanerOptions) {
   const fetchFn = opts.fetch ?? fetch;
   const retries = opts.retries ?? 2;
+  const timeoutMs = opts.timeoutMs ?? 9000;
+  const totalBudgetMs = opts.totalBudgetMs ?? 22000;
   return async function clean(rawText: string): Promise<CleanResult> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${opts.model}:generateContent?key=${opts.apiKey}`;
     const body = {
@@ -49,12 +61,19 @@ export function createCleaner(opts: CleanerOptions) {
     let quotaExhausted = false;
     const cleanStart = performance.now();
     for (let attempt = 0; attempt <= retries; attempt++) {
+      // Stop before starting an attempt that can't finish inside the budget, so
+      // total wall-clock stays under the client watchdog regardless of retries.
+      if (attempt > 0 && performance.now() - cleanStart > totalBudgetMs - timeoutMs) {
+        console.log(JSON.stringify({ level: "warn", msg: "gemini budget exhausted", elapsedMs: Math.round(performance.now() - cleanStart), model: opts.model }));
+        break;
+      }
       const attemptStart = performance.now();
       try {
         const res = await fetchFn(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         const fetchMs = Math.round(performance.now() - attemptStart);
         console.log(JSON.stringify({ level: "info", msg: "gemini fetch", attempt, fetchMs, status: res.status, model: opts.model }));

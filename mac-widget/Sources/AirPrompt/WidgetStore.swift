@@ -46,16 +46,6 @@ final class WidgetStore: ObservableObject {
     // default input and works reliably.
     private var audioEngine = AVAudioEngine()
     private var currentSeq: Int = 0
-    // STT engine for the current recording, resolved at beginRecognition from the
-    // menu-bar setting. `.mac` = on-device SFSpeechRecognizer; `.deepgram` =
-    // stream mic PCM to the backend (Deepgram, same path as mobile, gets keyterm
-    // biasing). Default deepgram — the on-device recognizer has no vocabulary
-    // biasing and mangles dev terms.
-    enum STTEngine: String { case mac, deepgram }
-    private var activeEngine: STTEngine = .deepgram
-    static var preferredEngine: STTEngine {
-        STTEngine(rawValue: UserDefaults.standard.string(forKey: "sttEngine") ?? "") ?? .deepgram
-    }
     // Accumulated finalized segments during a single recording session. Apple's
     // SFSpeechRecognizer auto-finalizes on silence and resets its transcript;
     // we stitch segments together so pauses don't wipe earlier text.
@@ -544,42 +534,33 @@ final class WidgetStore: ObservableObject {
     }
 
     private func beginRecognition() {
-        activeEngine = Self.preferredEngine
-        Self.log("beginRecognition engine=\(activeEngine.rawValue)")
-
-        // Mac (on-device) engine needs SFSpeechRecognizer + a recognition request.
-        // Deepgram engine streams raw mic PCM to the backend instead, so neither is
-        // built — the shared AVAudioEngine + tap + watchdog below cover both paths.
-        var recognizer: SFSpeechRecognizer?
-        if activeEngine == .mac {
-            // Try current locale first (handles en-IN, etc.), fall back to en-US.
-            let r = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-            guard let r else {
-                Self.log("recognizer nil for locale \(Locale.current.identifier)")
-                state = "error"
-                liveText = "Speech recognizer unavailable for your locale."
-                return
-            }
-            Self.log("recognizer locale=\(r.locale.identifier) available=\(r.isAvailable) onDevice=\(r.supportsOnDeviceRecognition)")
-            guard r.isAvailable else {
-                Self.log("recognizer unavailable — dictation likely disabled")
-                state = "error"
-                liveText = "Enable Dictation in System Settings > Keyboard, then try again."
-                return
-            }
-            self.speechRecognizer = r
-            recognizer = r
-
-            recognitionTask?.cancel()
-            recognitionTask = nil
-
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            request.taskHint = .dictation
-            // Let Apple pick on-device vs server. Forcing on-device fails if the model
-            // isn't downloaded for the user's locale.
-            self.recognitionRequest = request
+        Self.log("beginRecognition")
+        // Try current locale first (handles en-IN, etc.), fall back to en-US.
+        let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        guard let recognizer else {
+            Self.log("recognizer nil for locale \(Locale.current.identifier)")
+            state = "error"
+            liveText = "Speech recognizer unavailable for your locale."
+            return
         }
+        Self.log("recognizer locale=\(recognizer.locale.identifier) available=\(recognizer.isAvailable) onDevice=\(recognizer.supportsOnDeviceRecognition)")
+        guard recognizer.isAvailable else {
+            Self.log("recognizer unavailable — dictation likely disabled")
+            state = "error"
+            liveText = "Enable Dictation in System Settings > Keyboard, then try again."
+            return
+        }
+        self.speechRecognizer = recognizer
+
+        recognitionTask?.cancel()
+        recognitionTask = nil
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.taskHint = .dictation
+        // Let Apple pick on-device vs server. Forcing on-device fails if the model
+        // isn't downloaded for the user's locale.
+        self.recognitionRequest = request
 
         // Fresh engine each cycle — see audioEngine declaration for rationale.
         audioEngine = AVAudioEngine()
@@ -604,11 +585,7 @@ final class WidgetStore: ObservableObject {
         tapBufferCount = 0
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             self?.tapBufferCount += 1
-            if self?.activeEngine == .deepgram {
-                self?.sendAudioChunk(buffer)
-            } else {
-                self?.recognitionRequest?.append(buffer)
-            }
+            self?.recognitionRequest?.append(buffer)
             let bufN = self?.tapBufferCount ?? 0
             if bufN == 1 {
                 // First buffer arrived — but DON'T disarm the watchdog here. A
@@ -676,15 +653,8 @@ final class WidgetStore: ObservableObject {
         state = "receiving"
         liveText = "Listening…"
 
-        if activeEngine == .deepgram {
-            // Open the backend Deepgram stream at the tap's actual hardware rate;
-            // the tap callback then forwards linear16 PCM frames over the socket.
-            sendAudioStart(sampleRate: format.sampleRate)
-            Self.log("deepgram stream started, sampleRate=\(format.sampleRate), audioEngine.isRunning=\(audioEngine.isRunning)")
-        } else if let recognizer {
-            startRecognitionTask(recognizer: recognizer, request: recognitionRequest ?? SFSpeechAudioBufferRecognitionRequest())
-            Self.log("recognitionTask installed, audioEngine.isRunning=\(audioEngine.isRunning), format=\(format)")
-        }
+        startRecognitionTask(recognizer: recognizer, request: request)
+        Self.log("recognitionTask installed, audioEngine.isRunning=\(audioEngine.isRunning), format=\(format)")
         armBufferWatchdog()
     }
 
@@ -850,17 +820,6 @@ final class WidgetStore: ObservableObject {
         guard isRecording else { return }
         userStoppedRecording = true
         audioEngine.stop()
-        if activeEngine == .deepgram {
-            // No local recognition task to flush — tell the backend to close the
-            // Deepgram stream, clean up, and return `final`. Drive the processing
-            // spinner locally until that arrives — unless an STT error already
-            // landed (no `final` is coming, so don't spin forever).
-            sendAudioStop()
-            isRecording = false
-            if state != "error" { beginProcessing() }
-            finalizeRecording()
-            return
-        }
         recognitionRequest?.endAudio()
         isRecording = false
         // Recognition task will fire final result, then finalizeRecording.
@@ -1007,49 +966,6 @@ final class WidgetStore: ObservableObject {
         }
     }
 
-    // ── Deepgram streaming (engine == .deepgram) ──────────────────────────────
-    // The Mac taps its mic and forwards raw audio to the backend, which opens a
-    // Deepgram stream (keyterm-biased) and returns `interim`/`final` like mobile.
-
-    private func sendAudioStart(sampleRate: Double) {
-        let msg: [String: Any] = [
-            "type": "audio_start",
-            "protocolVersion": "2",
-            "sampleRate": Int(sampleRate.rounded())
-        ]
-        if let data = try? JSONSerialization.data(withJSONObject: msg),
-           let str = String(data: data, encoding: .utf8) {
-            socket?.send(.string(str)) { err in
-                if let err = err { Self.log("audio_start send error: \(err.localizedDescription)") }
-            }
-        }
-    }
-
-    // Convert one Float32 PCM buffer (channel 0) to linear16 little-endian and send
-    // it as a binary WS frame. The backend pipes binary frames straight to Deepgram.
-    private nonisolated func sendAudioChunk(_ buffer: AVAudioPCMBuffer) {
-        guard let channel = buffer.floatChannelData?[0] else { return }
-        let n = Int(buffer.frameLength)
-        guard n > 0 else { return }
-        var pcm = [Int16](repeating: 0, count: n)
-        for i in 0..<n {
-            let v = max(-1.0, min(1.0, channel[i]))
-            pcm[i] = Int16(v * 32767.0)
-        }
-        let data = pcm.withUnsafeBufferPointer { Data(buffer: $0) }
-        Task { @MainActor in self.socket?.send(.data(data)) { _ in } }
-    }
-
-    private func sendAudioStop() {
-        let msg: [String: Any] = ["type": "audio_stop", "protocolVersion": "2"]
-        if let data = try? JSONSerialization.data(withJSONObject: msg),
-           let str = String(data: data, encoding: .utf8) {
-            socket?.send(.string(str)) { err in
-                if let err = err { Self.log("audio_stop send error: \(err.localizedDescription)") }
-            }
-        }
-    }
-
     private func receive() {
         socket?.receive { [weak self] result in
             Task { @MainActor in
@@ -1129,11 +1045,6 @@ final class WidgetStore: ObservableObject {
             }
         case "partial":
             self.liveText = json["text"] as? String ?? self.liveText
-            self.showQRCode = false
-        case "interim":
-            // Deepgram running transcript while the user holds the mic.
-            let t = json["text"] as? String ?? ""
-            if !t.isEmpty { self.liveText = t }
             self.showQRCode = false
         case "error":
             self.state = "error"

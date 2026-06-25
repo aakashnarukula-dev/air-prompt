@@ -8,10 +8,21 @@ BACKEND_LOG="$RUN_DIR/backend.log"
 TUNNEL_LOG="$RUN_DIR/ngrok.log"
 PUBLIC_URL_FILE="$RUN_DIR/public_url"
 DEMO_CONFIG_FILE="$RUN_DIR/demo-config.json"
-# ngrok static domain — set NGROK_DOMAIN in backend/.env (free tier gives one).
+# ngrok static domain — OPTIONAL. Set NGROK_DOMAIN in backend/.env (free tier
+# gives one) to expose the backend for mobile pairing. Absent/empty is fine: the
+# backend still runs on localhost for the Mac widget; only the tunnel is skipped.
+# A hard `:?` requirement here used to abort the whole watchdog — and with it the
+# backend the Mac depends on — whenever the var was missing, so the widget loaded
+# forever. Degrade gracefully instead.
 [ -f "$BACKEND_DIR/.env" ] && set -a && . "$BACKEND_DIR/.env" && set +a
-NGROK_DOMAIN="${NGROK_DOMAIN:?Set NGROK_DOMAIN in backend/.env (your free ngrok static domain)}"
-PUBLIC_URL="https://$NGROK_DOMAIN"
+NGROK_DOMAIN="${NGROK_DOMAIN:-}"
+if [ -n "$NGROK_DOMAIN" ]; then
+  TUNNEL_ENABLED=1
+  PUBLIC_URL="https://$NGROK_DOMAIN"
+else
+  TUNNEL_ENABLED=0
+  PUBLIC_URL="http://localhost:8787"
+fi
 mkdir -p "$RUN_DIR"
 if [[ -f "$RUN_DIR/watchdog.pid" ]]; then
   prev="$(cat "$RUN_DIR/watchdog.pid" 2>/dev/null || true)"
@@ -66,7 +77,9 @@ JSON
 }
 
 while true; do
-  is_tunnel_up || start_tunnel
+  if [[ "$TUNNEL_ENABLED" == "1" ]]; then
+    is_tunnel_up || start_tunnel
+  fi
   is_backend_up || start_backend
   ensure_config_files
   sleep 15

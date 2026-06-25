@@ -7,51 +7,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // menu bar after the process is gone. We remove it ourselves on terminate.
     private var statusItem: NSStatusItem?
 
-    // Radio items for the speech-engine picker; kept so their checkmarks can be
-    // refreshed after a selection.
-    private var engineItems: [NSMenuItem] = []
-
     // Right-click menu (left-click opens the app directly instead).
     private lazy var contextMenu: NSMenu = {
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Open App", action: #selector(openApp), keyEquivalent: ""))
         menu.addItem(.separator())
-
-        let header = NSMenuItem(title: "Speech Engine", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        let deepgram = NSMenuItem(title: "Deepgram (Cloud)", action: #selector(selectEngine(_:)), keyEquivalent: "")
-        deepgram.representedObject = "deepgram"
-        let onDevice = NSMenuItem(title: "On-Device (Mac)", action: #selector(selectEngine(_:)), keyEquivalent: "")
-        onDevice.representedObject = "mac"
-        menu.addItem(deepgram)
-        menu.addItem(onDevice)
-        engineItems = [deepgram, onDevice]
-        refreshEngineChecks()
-
-        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))
         return menu
     }()
-
-    // Single source of truth for the engine setting; WidgetStore reads the same
-    // key at the start of each recording. Default deepgram.
-    private func currentEngine() -> String {
-        UserDefaults.standard.string(forKey: "sttEngine") ?? "deepgram"
-    }
-
-    private func refreshEngineChecks() {
-        let cur = currentEngine()
-        for item in engineItems {
-            item.state = (item.representedObject as? String == cur) ? .on : .off
-        }
-    }
-
-    @objc private func selectEngine(_ sender: NSMenuItem) {
-        guard let value = sender.representedObject as? String else { return }
-        UserDefaults.standard.set(value, forKey: "sttEngine")
-        refreshEngineChecks()
-    }
 
     // Set by the SwiftUI scene so AppKit can reopen the (possibly closed) window.
     var openMainWindow: (() -> Void)?

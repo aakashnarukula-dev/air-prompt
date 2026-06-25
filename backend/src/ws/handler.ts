@@ -143,6 +143,7 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
         deps.sessions.touch(s);
         const corrected = applyCorrections(msg.text);
         let outText = corrected;
+        let cleanerFallback = false;
         if (msg.mode === "prompt") {
           if (!deps.rateLimit.take(ctx.userId)) {
             send(socket, { type: "error", protocolVersion: PROTOCOL_VERSION, code: "rate_limit", message: "too many cleanup requests" });
@@ -151,13 +152,14 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
           try {
             const r = await deps.cleaner(corrected);
             outText = r.text;
+            cleanerFallback = r.fallback;
           } catch (e: any) {
             send(socket, { type: "error", protocolVersion: PROTOCOL_VERSION, code: "internal", message: e?.message ?? "cleanup failed" });
             return;
           }
         }
         const deliveryId = randomUUID();
-        const final: ServerMessage = { type: "final", protocolVersion: PROTOCOL_VERSION, text: outText, mode: msg.mode, deliveryId, fallback: false };
+        const final: ServerMessage = { type: "final", protocolVersion: PROTOCOL_VERSION, text: outText, mode: msg.mode, deliveryId, fallback: cleanerFallback };
         if (s.mac) send(s.mac, final);
         break;
       }
@@ -168,7 +170,7 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
         break;
       }
       case "audio_start": {
-        if ((ctx.device !== "mobile" && ctx.device !== "mac") || !ctx.sessionId) {
+        if (ctx.device !== "mobile" || !ctx.sessionId) {
           console.log(JSON.stringify({ level: "warn", msg: "audio_start rejected", device: ctx.device, hasSession: !!ctx.sessionId }));
           return;
         }
@@ -214,7 +216,7 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
         const stopAt = performance.now();
         console.log(JSON.stringify({ level: "info", msg: "audio_stop", sid: ctx.sessionId, segments: ctx.segmentBuffer?.length ?? 0, pending: (ctx.currentInterim ?? "").length }));
         if (ctx.dg) { try { ctx.dg.close(); } catch { /* ignore */ } ctx.dg = undefined; }
-        if (!ctx.sessionId || (ctx.device !== "mobile" && ctx.device !== "mac")) {
+        if (!ctx.sessionId || ctx.device !== "mobile") {
           ctx.segmentBuffer = undefined;
           ctx.currentInterim = undefined;
           break;
@@ -228,18 +230,9 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
         ctx.currentInterim = undefined;
         if (!s || combined.length === 0) {
           console.log(JSON.stringify({ level: "info", msg: "audio_stop: nothing to send", sid, hasSession: !!s, combinedLen: combined.length }));
-          // The Mac drives a local processing spinner from audio_stop until it
-          // hears back. With no transcript there's no `final` coming, so clear it
-          // explicitly instead of leaving the border spinning until the watchdog.
-          if (ctx.device === "mac" && (socket as any).readyState === 1) {
-            send(socket, { type: "state", protocolVersion: PROTOCOL_VERSION, value: "ready" });
-          }
           break;
         }
-        // The Mac widget always wants cleaned output — its on-device transcript
-        // path hardcodes "prompt". The Deepgram audio path must match, not fall
-        // back to the session default ("raw"), or Gemini cleanup is skipped.
-        const mode: Mode = ctx.device === "mac" ? "prompt" : s.mode;
+        const mode: Mode = s.mode;
         console.log(JSON.stringify({ level: "info", msg: "audio_stop: prepared", sid, mode, combinedLen: combined.length, combinedPreview: combined.slice(0, 80) }));
         let outText = combined;
         let cleanerFallback = false;
@@ -268,20 +261,14 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
         }
         const deliveryId = randomUUID();
         const final: ServerMessage = { type: "final", protocolVersion: PROTOCOL_VERSION, text: outText, mode, deliveryId, fallback: cleanerFallback };
-        if (ctx.device === "mac") {
-          // The Mac itself streamed the audio (Deepgram engine): it IS `socket`.
-          // Deliver one final to it; no separate mobile ack to avoid a double paste.
-          send(socket, final);
+        if (s.mac && (s.mac as any).readyState === 1) {
+          send(s.mac, final);
         } else {
-          if (s.mac && (s.mac as any).readyState === 1) {
-            send(s.mac, final);
-          } else {
-            s.pendingForMac.push(JSON.stringify(final));
-            console.log(JSON.stringify({ level: "info", msg: "final buffered for mac", sid }));
-          }
-          const mobileFinal: ServerMessage = { type: "final", protocolVersion: PROTOCOL_VERSION, text: outText, mode, deliveryId: randomUUID(), fallback: cleanerFallback };
-          send(socket, mobileFinal);
+          s.pendingForMac.push(JSON.stringify(final));
+          console.log(JSON.stringify({ level: "info", msg: "final buffered for mac", sid }));
         }
+        const mobileFinal: ServerMessage = { type: "final", protocolVersion: PROTOCOL_VERSION, text: outText, mode, deliveryId: randomUUID(), fallback: cleanerFallback };
+        send(socket, mobileFinal);
         break;
       }
       case "ack":
