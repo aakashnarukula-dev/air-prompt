@@ -9,25 +9,16 @@ struct WidgetView: View {
     // sized to the scaled footprint so there's no empty border.
     private static let scale: CGFloat = 0.8
 
-    private var windowSize: CGSize {
-        if store.showQRCode {
-            return CGSize(width: 260, height: 224 + 10 + 52)
-        }
-        return CGSize(width: 260, height: 52)
-    }
+    // The mic + QR icons were removed, so the pill is much narrower now.
+    private var windowSize: CGSize { CGSize(width: 150, height: 52) }
 
     var body: some View {
         let scaled = CGSize(width: windowSize.width * Self.scale, height: windowSize.height * Self.scale)
-        VStack(spacing: 10) {
-            if store.showQRCode {
-                PairingWidgetView(store: store)
-            }
-            CompactWidgetView(store: store)
-        }
-        .frame(width: windowSize.width, height: windowSize.height, alignment: .bottom)
-        .scaleEffect(Self.scale, anchor: .bottom)
-        .frame(width: scaled.width, height: scaled.height, alignment: .bottom)
-        .background(WindowAccessor(size: scaled))
+        CompactWidgetView(store: store)
+            .frame(width: windowSize.width, height: windowSize.height, alignment: .bottom)
+            .scaleEffect(Self.scale, anchor: .bottom)
+            .frame(width: scaled.width, height: scaled.height, alignment: .bottom)
+            .background(WindowAccessor(size: scaled))
     }
 }
 
@@ -44,7 +35,7 @@ private struct CompactWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 260)
+        .frame(width: 150)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -61,15 +52,17 @@ private struct CompactWidgetView: View {
 
     @ViewBuilder
     private var signedInContent: some View {
-        WaveformIcon(active: store.isSpeaking)
-
+        // The waveform IS the mic button now: tap to start/stop recording. It's
+        // white at rest and turns red while recording (and animates while
+        // speaking/recording). Replaces the separate mic icon we removed.
         Button { store.toggleRecording() } label: {
-            Image(systemName: store.isRecording ? "mic.fill" : "mic")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
+            WaveformIcon(
+                active: store.isRecording || store.isSpeaking,
+                color: store.isRecording ? Color.red : Color.white
+            )
         }
         .buttonStyle(.plain)
-        .foregroundStyle(store.isRecording ? Color.red : .white)
+        .help(store.isRecording ? "Stop recording" : "Start recording")
 
         Button { store.pasteLast() } label: {
             Image(systemName: "document.on.clipboard")
@@ -79,19 +72,6 @@ private struct CompactWidgetView: View {
         .buttonStyle(.plain)
         .foregroundStyle(store.lastText.isEmpty ? .white.opacity(0.3) : .white)
         .disabled(store.lastText.isEmpty)
-
-        Button { store.toggleQRCode() } label: {
-            Image(systemName: "qrcode")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
-                .background(
-                    Circle()
-                        .fill(store.showQRCode ? Color.white.opacity(0.18) : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(store.isRecording ? Color.white.opacity(0.3) : (store.showQRCode ? Color(red: 0.45, green: 0.85, blue: 1.0) : .white))
-        .disabled(store.isRecording)
 
         Button { store.stopDemo() } label: {
             ZStack {
@@ -174,6 +154,9 @@ private struct SnakeBorder: View {
 
 private struct WaveformIcon: View {
     let active: Bool
+    // Bar color — white at rest, red while recording (the waveform doubles as the
+    // mic/record toggle now that the separate mic icon is gone).
+    var color: Color = .white
 
     // Heights mimic SF Symbol `waveform` silhouette: tallest in middle, tapering out.
     private let restingHeights: [CGFloat] = [5, 14, 22, 12, 22, 12, 5]
@@ -186,12 +169,13 @@ private struct WaveformIcon: View {
             HStack(alignment: .center, spacing: spacing) {
                 ForEach(0..<restingHeights.count, id: \.self) { i in
                     Capsule(style: .continuous)
-                        .fill(Color.white)
+                        .fill(color)
                         .frame(width: barWidth, height: barHeight(index: i, phase: phase))
                 }
             }
             .frame(width: 32, height: 32)
             .padding(.leading, 2)
+            .animation(.easeInOut(duration: 0.2), value: color)
         }
     }
 
