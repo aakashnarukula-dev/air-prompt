@@ -9,8 +9,8 @@ struct WidgetView: View {
     // sized to the scaled footprint so there's no empty border.
     private static let scale: CGFloat = 0.8
 
-    // Waveform (mic) + AI-copy chip + divider + raw-copy + close.
-    private var windowSize: CGSize { CGSize(width: 210, height: 52) }
+    // Waveform (mic) + AI-copy chip + raw-copy + close.
+    private var windowSize: CGSize { CGSize(width: 195, height: 52) }
 
     var body: some View {
         let scaled = CGSize(width: windowSize.width * Self.scale, height: windowSize.height * Self.scale)
@@ -35,7 +35,7 @@ private struct CompactWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 210)
+        .frame(width: 195)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -91,11 +91,6 @@ private struct CompactWidgetView: View {
         .buttonStyle(.plain)
         .disabled(store.lastText.isEmpty)
         .help("Paste AI-cleaned text")
-
-        // Divider — clear separation between the AI copy and the raw copy.
-        Rectangle()
-            .fill(Color.white.opacity(0.15))
-            .frame(width: 1, height: 22)
 
         // Copy the RAW transcription — plain outline clipboard, no chip.
         Button { store.pasteRaw() } label: {
