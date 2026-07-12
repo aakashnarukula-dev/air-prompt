@@ -9,25 +9,16 @@ struct WidgetView: View {
     // sized to the scaled footprint so there's no empty border.
     private static let scale: CGFloat = 0.8
 
-    private var windowSize: CGSize {
-        if store.showQRCode {
-            return CGSize(width: 260, height: 224 + 10 + 52)
-        }
-        return CGSize(width: 260, height: 52)
-    }
+    // Waveform (mic) + AI-copy chip + raw-copy + close.
+    private var windowSize: CGSize { CGSize(width: 195, height: 52) }
 
     var body: some View {
         let scaled = CGSize(width: windowSize.width * Self.scale, height: windowSize.height * Self.scale)
-        VStack(spacing: 10) {
-            if store.showQRCode {
-                PairingWidgetView(store: store)
-            }
-            CompactWidgetView(store: store)
-        }
-        .frame(width: windowSize.width, height: windowSize.height, alignment: .bottom)
-        .scaleEffect(Self.scale, anchor: .bottom)
-        .frame(width: scaled.width, height: scaled.height, alignment: .bottom)
-        .background(WindowAccessor(size: scaled))
+        CompactWidgetView(store: store)
+            .frame(width: windowSize.width, height: windowSize.height, alignment: .bottom)
+            .scaleEffect(Self.scale, anchor: .bottom)
+            .frame(width: scaled.width, height: scaled.height, alignment: .bottom)
+            .background(WindowAccessor(size: scaled))
     }
 }
 
@@ -44,7 +35,7 @@ private struct CompactWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 260)
+        .frame(width: 195)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -61,37 +52,58 @@ private struct CompactWidgetView: View {
 
     @ViewBuilder
     private var signedInContent: some View {
-        WaveformIcon(active: store.isSpeaking)
-
+        // The waveform IS the mic button. `.contentShape(Rectangle())` over a
+        // slightly wider frame makes the WHOLE area clickable — otherwise SwiftUI
+        // only registers taps on the thin opaque bars, so clicks kept missing.
         Button { store.toggleRecording() } label: {
-            Image(systemName: store.isRecording ? "mic.fill" : "mic")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
+            WaveformIcon(
+                active: store.isRecording || store.isSpeaking,
+                color: store.isRecording ? Color.red : Color.white
+            )
+            .scaleEffect(0.8)   // slightly smaller so it matches the copy icons
+            .frame(width: 38, height: 34)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(store.isRecording ? Color.red : .white)
+        .help(store.isRecording ? "Stop recording" : "Start recording")
 
+        // Copy the AI-CLEANED text — clipboard with a "sparkles" (AI) badge
+        // overlapping its top-right corner, on a subtle blue chip, so it clearly
+        // reads as the AI copy vs the plain raw-copy button.
         Button { store.pasteLast() } label: {
-            Image(systemName: "document.on.clipboard")
+            Image(systemName: "doc.on.clipboard.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(store.lastText.isEmpty ? .white.opacity(0.3) : .white)
-        .disabled(store.lastText.isEmpty)
-
-        Button { store.toggleQRCode() } label: {
-            Image(systemName: "qrcode")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color(red: 0.45, green: 0.85, blue: 1.0))
+                        .shadow(color: .black.opacity(0.6), radius: 1)
+                        .offset(x: 2, y: 1)
+                }
                 .background(
-                    Circle()
-                        .fill(store.showQRCode ? Color.white.opacity(0.18) : Color.clear)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(red: 0.45, green: 0.85, blue: 1.0).opacity(store.lastText.isEmpty ? 0.06 : 0.18))
                 )
+                .opacity(store.lastText.isEmpty ? 0.4 : 1.0)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(store.isRecording ? Color.white.opacity(0.3) : (store.showQRCode ? Color(red: 0.45, green: 0.85, blue: 1.0) : .white))
-        .disabled(store.isRecording)
+        .disabled(store.lastText.isEmpty)
+        .help("Paste AI-cleaned text")
+
+        // Copy the RAW transcription — plain outline clipboard, no chip.
+        Button { store.pasteRaw() } label: {
+            Image(systemName: "doc.on.clipboard")
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(store.lastRawText.isEmpty ? .white.opacity(0.3) : .white.opacity(0.8))
+        .disabled(store.lastRawText.isEmpty)
+        .help("Paste raw transcript")
 
         Button { store.stopDemo() } label: {
             ZStack {
@@ -102,7 +114,8 @@ private struct CompactWidgetView: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 28, height: 28)
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -174,6 +187,9 @@ private struct SnakeBorder: View {
 
 private struct WaveformIcon: View {
     let active: Bool
+    // Bar color — white at rest, red while recording (the waveform doubles as the
+    // mic/record toggle now that the separate mic icon is gone).
+    var color: Color = .white
 
     // Heights mimic SF Symbol `waveform` silhouette: tallest in middle, tapering out.
     private let restingHeights: [CGFloat] = [5, 14, 22, 12, 22, 12, 5]
@@ -186,12 +202,13 @@ private struct WaveformIcon: View {
             HStack(alignment: .center, spacing: spacing) {
                 ForEach(0..<restingHeights.count, id: \.self) { i in
                     Capsule(style: .continuous)
-                        .fill(Color.white)
+                        .fill(color)
                         .frame(width: barWidth, height: barHeight(index: i, phase: phase))
                 }
             }
             .frame(width: 32, height: 32)
             .padding(.leading, 2)
+            .animation(.easeInOut(duration: 0.2), value: color)
         }
     }
 

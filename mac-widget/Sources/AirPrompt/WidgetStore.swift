@@ -18,7 +18,8 @@ final class WidgetStore: ObservableObject {
     private var mobileBaseURL: String = ""
     @Published var state = "idle"
     @Published var liveText = defaultPrompt
-    @Published var lastText = ""
+    @Published var lastText = ""        // AI-cleaned text (from the backend/Gemini)
+    @Published var lastRawText = ""     // raw transcription (pre-cleanup)
     @Published var copiedShareLink = false
     @Published var mobileConnected = false
     @Published var showQRCode = false
@@ -144,6 +145,11 @@ final class WidgetStore: ObservableObject {
         installWakeObserver()
         startConfigPolling()
         connect()
+        // Surface the Accessibility prompt from the app itself so the user isn't
+        // left hunting in System Settings. Auto-paste (Cmd+V into the focused app)
+        // needs this permission. Shows the system dialog only if not yet granted;
+        // no-op once trusted.
+        _ = AccessibilityService.shared.requestIfNeeded()
     }
 
     // The single highest-value fix for "dictation loads forever after the Mac has
@@ -336,9 +342,12 @@ final class WidgetStore: ObservableObject {
         }
     }
 
-    func pasteLast() {
-        guard !lastText.isEmpty else { return }
-        AccessibilityService.shared.copy(lastText)
+    func pasteLast() { pasteText(lastText) }        // AI-cleaned
+    func pasteRaw() { pasteText(lastRawText) }      // raw transcript
+
+    private func pasteText(_ text: String) {
+        guard !text.isEmpty else { return }
+        AccessibilityService.shared.copy(text)
         let ok = attemptPaste()
         state = ok ? "ready" : "clipboard"
     }
@@ -902,6 +911,7 @@ final class WidgetStore: ObservableObject {
         // work — if the cleanup round-trip fails the user still has their text.
         AccessibilityService.shared.copy(trimmed)
         self.lastText = trimmed
+        self.lastRawText = trimmed   // keep the raw transcript for the raw-copy button
         // Widget-mic path: backend doesn't emit `state: processing` for already-
         // finalized transcripts, so drive the SnakeBorder locally until `final`.
         self.beginProcessing()
