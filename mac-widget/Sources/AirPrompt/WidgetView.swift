@@ -66,20 +66,29 @@ private struct CompactWidgetView: View {
         .buttonStyle(.plain)
         .help(store.isRecording ? "Stop recording" : "Start recording")
 
-        // Copy the AI-CLEANED text — filled clipboard in a blue accent "chip" so
-        // it's clearly the AI one, visually distinct from the raw-copy button.
+        // Copy the AI-CLEANED text — clipboard with a "sparkles" (AI) badge
+        // overlapping its top-right corner, on a subtle blue chip, so it clearly
+        // reads as the AI copy vs the plain raw-copy button.
         Button { store.pasteLast() } label: {
             Image(systemName: "doc.on.clipboard.fill")
                 .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color(red: 0.45, green: 0.85, blue: 1.0))
+                        .shadow(color: .black.opacity(0.6), radius: 1)
+                        .offset(x: 2, y: 1)
+                }
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color(red: 0.45, green: 0.85, blue: 1.0).opacity(store.lastText.isEmpty ? 0.06 : 0.18))
                 )
+                .opacity(store.lastText.isEmpty ? 0.4 : 1.0)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(store.lastText.isEmpty ? .white.opacity(0.3) : Color(red: 0.45, green: 0.85, blue: 1.0))
         .disabled(store.lastText.isEmpty)
         .help("Paste AI-cleaned text")
 
