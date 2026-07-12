@@ -144,6 +144,11 @@ final class WidgetStore: ObservableObject {
         installWakeObserver()
         startConfigPolling()
         connect()
+        // Surface the Accessibility prompt from the app itself so the user isn't
+        // left hunting in System Settings. Auto-paste (Cmd+V into the focused app)
+        // needs this permission. Shows the system dialog only if not yet granted;
+        // no-op once trusted.
+        _ = AccessibilityService.shared.requestIfNeeded()
     }
 
     // The single highest-value fix for "dictation loads forever after the Mac has
