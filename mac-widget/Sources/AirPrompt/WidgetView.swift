@@ -5,19 +5,26 @@ struct WidgetView: View {
     @EnvironmentObject private var store: WidgetStore
 
     // Overall widget scale. 0.8 = 20% smaller than the natural layout. Applied
-    // once at the root so every icon/font/QR shrinks uniformly; the window is
-    // sized to the scaled footprint so there's no empty border.
+    // once at the root so every icon/font shrinks uniformly.
     private static let scale: CGFloat = 0.8
 
-    // Waveform (mic) + AI-copy chip + raw-copy + close.
+    // Transparent margin INSIDE the window around the capsule, so the border
+    // stroke and the animated glow have room and don't clip at the window edge
+    // (otherwise the top edge + right cap of the rotating border get cut off).
+    private static let inset: CGFloat = 10
+
+    // Waveform (mic) + AI-copy + raw-copy + close.
     private var windowSize: CGSize { CGSize(width: 195, height: 52) }
 
     var body: some View {
-        let scaled = CGSize(width: windowSize.width * Self.scale, height: windowSize.height * Self.scale)
+        let base = CGSize(width: windowSize.width + Self.inset * 2,
+                          height: windowSize.height + Self.inset * 2)
+        let scaled = CGSize(width: base.width * Self.scale, height: base.height * Self.scale)
         CompactWidgetView(store: store)
-            .frame(width: windowSize.width, height: windowSize.height, alignment: .bottom)
-            .scaleEffect(Self.scale, anchor: .bottom)
-            .frame(width: scaled.width, height: scaled.height, alignment: .bottom)
+            .padding(Self.inset)
+            .frame(width: base.width, height: base.height)
+            .scaleEffect(Self.scale, anchor: .center)
+            .frame(width: scaled.width, height: scaled.height)
             .background(WindowAccessor(size: scaled))
     }
 }
