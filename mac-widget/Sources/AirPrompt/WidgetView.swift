@@ -9,8 +9,8 @@ struct WidgetView: View {
     // sized to the scaled footprint so there's no empty border.
     private static let scale: CGFloat = 0.8
 
-    // Waveform + two copy buttons (cleaned / raw) + close.
-    private var windowSize: CGSize { CGSize(width: 185, height: 52) }
+    // Waveform (mic) + AI-copy chip + divider + raw-copy + close.
+    private var windowSize: CGSize { CGSize(width: 210, height: 52) }
 
     var body: some View {
         let scaled = CGSize(width: windowSize.width * Self.scale, height: windowSize.height * Self.scale)
@@ -35,7 +35,7 @@ private struct CompactWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 185)
+        .frame(width: 210)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -52,34 +52,48 @@ private struct CompactWidgetView: View {
 
     @ViewBuilder
     private var signedInContent: some View {
-        // The waveform IS the mic button now: tap to start/stop recording. It's
-        // white at rest and turns red while recording (and animates while
-        // speaking/recording). Replaces the separate mic icon we removed.
+        // The waveform IS the mic button. `.contentShape(Rectangle())` over a
+        // slightly wider frame makes the WHOLE area clickable — otherwise SwiftUI
+        // only registers taps on the thin opaque bars, so clicks kept missing.
         Button { store.toggleRecording() } label: {
             WaveformIcon(
                 active: store.isRecording || store.isSpeaking,
                 color: store.isRecording ? Color.red : Color.white
             )
+            .frame(width: 40, height: 34)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(store.isRecording ? "Stop recording" : "Start recording")
 
-        // Copy/paste the AI-CLEANED text — filled clipboard, blue accent tint.
+        // Copy the AI-CLEANED text — filled clipboard in a blue accent "chip" so
+        // it's clearly the AI one, visually distinct from the raw-copy button.
         Button { store.pasteLast() } label: {
             Image(systemName: "doc.on.clipboard.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
+                .frame(width: 30, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(red: 0.45, green: 0.85, blue: 1.0).opacity(store.lastText.isEmpty ? 0.06 : 0.18))
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(store.lastText.isEmpty ? .white.opacity(0.3) : Color(red: 0.45, green: 0.85, blue: 1.0))
         .disabled(store.lastText.isEmpty)
         .help("Paste AI-cleaned text")
 
-        // Copy/paste the RAW transcription — outline clipboard, plain white.
+        // Divider — clear separation between the AI copy and the raw copy.
+        Rectangle()
+            .fill(Color.white.opacity(0.15))
+            .frame(width: 1, height: 22)
+
+        // Copy the RAW transcription — plain outline clipboard, no chip.
         Button { store.pasteRaw() } label: {
             Image(systemName: "doc.on.clipboard")
                 .font(.system(size: 14, weight: .semibold))
-                .frame(width: 28, height: 28)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(store.lastRawText.isEmpty ? .white.opacity(0.3) : .white.opacity(0.8))
@@ -95,7 +109,8 @@ private struct CompactWidgetView: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 28, height: 28)
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
