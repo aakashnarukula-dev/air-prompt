@@ -60,7 +60,8 @@ private struct CompactWidgetView: View {
                 active: store.isRecording || store.isSpeaking,
                 color: store.isRecording ? Color.red : Color.white
             )
-            .frame(width: 40, height: 34)
+            .scaleEffect(0.8)   // slightly smaller so it matches the copy icons
+            .frame(width: 38, height: 34)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

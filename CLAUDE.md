@@ -82,6 +82,51 @@ the `lsregister` + `killall Finder Dock` above fixes it.
   `~/Library/Application Support/Air Prompt/config.json` (`backendURL`) if present, else
   `$AIR_PROMPT_BACKEND_URL`, else `http://localhost:8787` (correct on the dev Mac).
 
+## Widget UI (current — `WidgetView.swift`)
+
+The pill sits bottom-right and **follows the cursor across monitors** (`ScreenFollower`
+polls `NSEvent.mouseLocation` every 400ms and moves the window to the cursor's display's
+bottom-right on a monitor change; pauses while focused/hovered). Left→right it has:
+
+- **Waveform** = the mic/record toggle (there is **no separate mic icon** anymore). Tap to
+  start/stop; white at rest, **red while recording**, animates while recording/speaking.
+  Wrapped with `.contentShape(Rectangle())` so the whole area is clickable (thin bars alone
+  missed taps).
+- **AI copy** — filled clipboard with a blue **`sparkles`** badge + blue chip; pastes the
+  Gemini-**cleaned** text (`store.lastText`).
+- **Raw copy** — plain outline clipboard; pastes the **raw** transcript (`store.lastRawText`).
+- **✕** — close (`stopDemo`).
+
+The **QR button and pairing panel were removed**. On launch `bootstrap()` calls
+`AccessibilityService.requestIfNeeded()` so the app **prompts for Accessibility itself**
+(auto-paste presses ⌘V, which needs it).
+
+> Ad-hoc signing caveat: every widget rebuild changes the cdhash, so the macOS Accessibility
+> grant (and the app icon in the TCC list) resets. Re-grant after a rebuild, or run
+> `.airprompt/setup-signing.sh` in a real Terminal once **and trust the cert** in Keychain
+> Access (Code Signing → Always Trust) for a stable signature. Purely self-signed-but-untrusted
+> won't fix it (`find-identity -v` shows 0). This is cosmetic/permission-only, not functional.
+
+## Backend runtime — keep it alive (Option 1, recommended)
+
+The backend must be up on **`:8787`** for cleanup + delivery; the widget connects to
+`ws://localhost:8787/ws`. **Don't rely on scale-to-zero hosts** (Fly/Render free) — they
+idle-stop and the socket goes half-open ("dictation loads forever after idle"). For a
+reliable local setup:
+
+```bash
+bash .airprompt/install-backend-agent.sh
+```
+Installs a ngrok-free **`com.airprompt.backend` LaunchAgent** (`RunAtLoad` + `KeepAlive`)
+that runs `node backend/dist/backend/src/server.js` (Node 22), auto-restarts on crash, and
+survives sleep/reboot. Needs `backend/.env` with **`GEMINI_API_KEY` + `DEEPGRAM_API_KEY`**
+(both required or the backend refuses to boot). Uninstall:
+`launchctl bootout gui/$(id -u)/com.airprompt.backend && rm ~/Library/LaunchAgents/com.airprompt.backend.plist`.
+
+**Phone** dictation additionally needs a public tunnel to `:8787` — either the repo's ngrok
+path (`Setup.command`, needs `NGROK_DOMAIN`) or a Cloudflare **named** tunnel (stable
+hostname; better than ngrok-free). Mac-local dictation needs no tunnel.
+
 ## Build / test (dev)
 Run all npm/build under Node 22 (`export PATH="/opt/homebrew/opt/node@22/bin:$PATH"`).
 - Backend: `cd backend && npm run build` (tsc), `npm test` (vitest).
