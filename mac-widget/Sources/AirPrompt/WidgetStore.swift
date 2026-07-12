@@ -18,7 +18,8 @@ final class WidgetStore: ObservableObject {
     private var mobileBaseURL: String = ""
     @Published var state = "idle"
     @Published var liveText = defaultPrompt
-    @Published var lastText = ""
+    @Published var lastText = ""        // AI-cleaned text (from the backend/Gemini)
+    @Published var lastRawText = ""     // raw transcription (pre-cleanup)
     @Published var copiedShareLink = false
     @Published var mobileConnected = false
     @Published var showQRCode = false
@@ -341,9 +342,12 @@ final class WidgetStore: ObservableObject {
         }
     }
 
-    func pasteLast() {
-        guard !lastText.isEmpty else { return }
-        AccessibilityService.shared.copy(lastText)
+    func pasteLast() { pasteText(lastText) }        // AI-cleaned
+    func pasteRaw() { pasteText(lastRawText) }      // raw transcript
+
+    private func pasteText(_ text: String) {
+        guard !text.isEmpty else { return }
+        AccessibilityService.shared.copy(text)
         let ok = attemptPaste()
         state = ok ? "ready" : "clipboard"
     }
@@ -907,6 +911,7 @@ final class WidgetStore: ObservableObject {
         // work — if the cleanup round-trip fails the user still has their text.
         AccessibilityService.shared.copy(trimmed)
         self.lastText = trimmed
+        self.lastRawText = trimmed   // keep the raw transcript for the raw-copy button
         // Widget-mic path: backend doesn't emit `state: processing` for already-
         // finalized transcripts, so drive the SnakeBorder locally until `final`.
         self.beginProcessing()

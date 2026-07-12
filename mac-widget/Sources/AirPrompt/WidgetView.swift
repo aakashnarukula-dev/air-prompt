@@ -9,8 +9,8 @@ struct WidgetView: View {
     // sized to the scaled footprint so there's no empty border.
     private static let scale: CGFloat = 0.8
 
-    // The mic + QR icons were removed, so the pill is much narrower now.
-    private var windowSize: CGSize { CGSize(width: 150, height: 52) }
+    // Waveform + two copy buttons (cleaned / raw) + close.
+    private var windowSize: CGSize { CGSize(width: 185, height: 52) }
 
     var body: some View {
         let scaled = CGSize(width: windowSize.width * Self.scale, height: windowSize.height * Self.scale)
@@ -35,7 +35,7 @@ private struct CompactWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 150)
+        .frame(width: 185)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -64,14 +64,27 @@ private struct CompactWidgetView: View {
         .buttonStyle(.plain)
         .help(store.isRecording ? "Stop recording" : "Start recording")
 
+        // Copy/paste the AI-CLEANED text — filled clipboard, blue accent tint.
         Button { store.pasteLast() } label: {
-            Image(systemName: "document.on.clipboard")
+            Image(systemName: "doc.on.clipboard.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 28, height: 28)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(store.lastText.isEmpty ? .white.opacity(0.3) : .white)
+        .foregroundStyle(store.lastText.isEmpty ? .white.opacity(0.3) : Color(red: 0.45, green: 0.85, blue: 1.0))
         .disabled(store.lastText.isEmpty)
+        .help("Paste AI-cleaned text")
+
+        // Copy/paste the RAW transcription — outline clipboard, plain white.
+        Button { store.pasteRaw() } label: {
+            Image(systemName: "doc.on.clipboard")
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(store.lastRawText.isEmpty ? .white.opacity(0.3) : .white.opacity(0.8))
+        .disabled(store.lastRawText.isEmpty)
+        .help("Paste raw transcript")
 
         Button { store.stopDemo() } label: {
             ZStack {
