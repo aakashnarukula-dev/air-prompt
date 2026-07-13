@@ -137,9 +137,24 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
         break;
       }
       case "transcript": {
-        if (!ctx.sessionId) return;
-        const s = deps.sessions.find(ctx.sessionId);
-        if (!s) return;
+        let s = ctx.sessionId ? deps.sessions.find(ctx.sessionId) : undefined;
+        if (!s) {
+          // Session was reaped, or the client reconnected with a stale sessionId.
+          // Don't silently drop the transcript (that hangs the widget forever) —
+          // re-attach a session for this connection so cleanup still runs and a
+          // `final` is delivered. Mirror the create_session code path.
+          if (ctx.device === "mac") {
+            s = deps.sessions.findLatestActive(ctx.userId) ?? deps.sessions.create(ctx.userId);
+            deps.sessions.attachMac(s.id, ctx.userId, socket);
+            ctx.sessionId = s.id;
+            console.log(JSON.stringify({ level: "warn", msg: "transcript: session missing, re-attached", sessionId: s.id }));
+          } else {
+            // Non-mac (e.g. mobile) can't safely be re-created here — tell the
+            // client so it stops spinning and reconnects instead of hanging.
+            send(socket, { type: "error", protocolVersion: PROTOCOL_VERSION, code: "not_found", message: "session not found" });
+            return;
+          }
+        }
         deps.sessions.touch(s);
         const corrected = applyCorrections(msg.text);
         let outText = corrected;
@@ -273,9 +288,16 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
       }
       case "ack":
         break;
-      case "ping":
+      case "ping": {
+        // Keep the session alive: the widget pings every ~12s to hold the socket
+        // open, so an actively-pinging client must never be reaped mid-idle.
+        if (ctx.sessionId) {
+          const s = deps.sessions.find(ctx.sessionId);
+          if (s) deps.sessions.touch(s);
+        }
         send(socket, { type: "pong", protocolVersion: PROTOCOL_VERSION, ts: msg.ts });
         break;
+      }
     }
   };
 
