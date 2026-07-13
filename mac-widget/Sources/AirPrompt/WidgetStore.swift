@@ -90,22 +90,29 @@ final class WidgetStore: ObservableObject {
     // transcript is sent and is only cleared by an incoming `final`/`error`.
     // If the backend is unreachable (socket dead, no server on :8787) that
     // message never arrives and the spinner runs forever. This timer forces it
-    // off and surfaces an error so the user isn't stuck staring at a dead bar.
+    // off after processingTimeout and surfaces an error (falling back to the raw
+    // transcript) so the user isn't stuck staring at a dead bar.
     private var processingWatchdog: Timer?
-    private static let processingTimeout: TimeInterval = 30
+    // 13s: short enough that a dead backend falls back to raw quickly instead of
+    // leaving the user staring at the SnakeBorder spinner. A live cleanup
+    // round-trip is well under this.
+    private static let processingTimeout: TimeInterval = 13
 
     // Liveness + reconnect-and-replay after idle/sleep. URLSessionWebSocketTask
     // keeps reporting .running on a half-open socket: the Mac slept (our keepalive
     // timer froze), Fly idle-stopped the machine, the TCP died — but the OS hasn't
     // surfaced a write error yet. A transcript fired at that socket vanishes (the
     // send completion returns success because the kernel buffered it), no `final`
-    // ever comes back, and the SnakeBorder spins until the 30s watchdog. We track
+    // ever comes back, and the SnakeBorder spins until the processing watchdog. We track
     // real proof-of-life (any inbound frame) and, when the socket is stale, rebuild
     // it and replay the held transcript once `session_created` confirms the fresh
     // connection. lastFinalizeTime-style uptime clock so it survives wall-clock changes.
     private var lastRecvAt: TimeInterval = 0
     private var pendingTranscript: String?
-    private static let livenessWindow: TimeInterval = 26  // 2× keepalive + margin
+    // 14s: just over one 12s keepalive interval. Tighter than the old 26s so a
+    // socket that went silent (idle/sleep half-open) is judged stale within one
+    // missed keepalive — before we send a transcript into a dead connection.
+    private static let livenessWindow: TimeInterval = 14
     private var socketHealthy: Bool {
         socket?.state == .running
             && ProcessInfo.processInfo.systemUptime - lastRecvAt < Self.livenessWindow
@@ -793,8 +800,11 @@ final class WidgetStore: ObservableObject {
                         if self.userStoppedRecording {
                             let full = self.committedText
                             if !full.isEmpty {
+                                // Only send + hold the RAW transcript. lastText stays
+                                // empty until the `final` (AI-cleaned) arrives or the
+                                // fallback path fills it from lastRawText — so the
+                                // AI-copy button doesn't light up mid-cleaning.
                                 self.sendTranscript(text: full)
-                                self.lastText = full
                             }
                             self.finalizeRecording()
                         } else if self.isRecording {
@@ -872,6 +882,9 @@ final class WidgetStore: ObservableObject {
                 self.processingWatchdog = nil
                 self.isProcessing = false
                 self.state = "error"
+                // Cleaning timed out — fall back to the raw transcript so AI-copy
+                // and auto-paste still have usable text.
+                if self.lastText.isEmpty { self.lastText = self.lastRawText }
                 self.liveText = "No response from the Air Prompt server. Raw transcript copied to clipboard."
             }
         }
@@ -910,8 +923,11 @@ final class WidgetStore: ObservableObject {
         // Always copy raw transcript to clipboard immediately, before any network
         // work — if the cleanup round-trip fails the user still has their text.
         AccessibilityService.shared.copy(trimmed)
-        self.lastText = trimmed
-        self.lastRawText = trimmed   // keep the raw transcript for the raw-copy button
+        // Hold ONLY the raw transcript here (raw-copy button + fallback source).
+        // lastText is left empty on purpose — it stays cleared until the AI-cleaned
+        // `final` arrives (or a fallback fills it from lastRawText), so the AI-copy
+        // button doesn't activate while the spinner is still running.
+        self.lastRawText = trimmed
         // Widget-mic path: backend doesn't emit `state: processing` for already-
         // finalized transcripts, so drive the SnakeBorder locally until `final`.
         self.beginProcessing()
@@ -923,7 +939,7 @@ final class WidgetStore: ObservableObject {
         // Stale socket (idle/sleep half-open: still reports .running but the TCP is
         // dead). Rebuild and replay once the fresh connection's session is confirmed
         // — don't fire into a dead socket where the send silently "succeeds" and the
-        // transcript vanishes, leaving the spinner stuck until the 30s watchdog.
+        // transcript vanishes, leaving the spinner stuck until the processing watchdog.
         Self.log("socket stale (state=\(socket?.state.rawValue ?? -1), sinceRecv=\(String(format: "%.1f", ProcessInfo.processInfo.systemUptime - lastRecvAt))s) — reconnecting before send")
         pendingTranscript = trimmed
         socket?.cancel()
@@ -970,6 +986,9 @@ final class WidgetStore: ObservableObject {
                     guard let self, self.isProcessing else { return }
                     self.endProcessing()
                     self.state = "error"
+                    // Send failed — fall back to the raw transcript so AI-copy and
+                    // auto-paste still have usable text.
+                    if self.lastText.isEmpty { self.lastText = self.lastRawText }
                     self.liveText = "Couldn't reach the Air Prompt server. Raw transcript copied to clipboard."
                 }
             }
@@ -1062,7 +1081,10 @@ final class WidgetStore: ObservableObject {
             let message = json["message"] as? String ?? ""
             self.liveText = message.isEmpty ? self.liveText : message
         case "final":
-            let value = json["text"] as? String ?? ""
+            let rawValue = json["text"] as? String ?? ""
+            // Fallback (empty/failed cleanup): use the raw transcript so AI-copy
+            // and auto-paste still land usable text.
+            let value = rawValue.isEmpty ? self.lastRawText : rawValue
             let replayed = json["replayed"] as? Bool ?? false
             Self.log("final handler: text=\(value.prefix(80)), replayed=\(replayed)")
             self.endProcessing()

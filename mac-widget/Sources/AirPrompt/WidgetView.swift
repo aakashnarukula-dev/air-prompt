@@ -89,11 +89,11 @@ private struct CompactWidgetView: View {
                         .shadow(color: .black.opacity(0.6), radius: 1)
                         .offset(x: 2, y: 1)
                 }
-                .opacity(store.lastText.isEmpty ? 0.4 : 1.0)
+                .opacity((store.lastText.isEmpty || store.isProcessing) ? 0.4 : 1.0)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(store.lastText.isEmpty)
+        .disabled(store.lastText.isEmpty || store.isProcessing)
         .help("Paste AI-cleaned text")
 
         // Copy the RAW transcription — plain outline clipboard, no chip.
