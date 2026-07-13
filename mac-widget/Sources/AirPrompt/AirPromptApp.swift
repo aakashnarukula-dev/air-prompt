@@ -7,14 +7,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // menu bar after the process is gone. We remove it ourselves on terminate.
     private var statusItem: NSStatusItem?
 
-    // Right-click menu (left-click opens the app directly instead).
-    private lazy var contextMenu: NSMenu = {
+    // Right-click menu (left-click opens the app directly instead). Rebuilt on
+    // every right-click so it reflects the CURRENT pill-window state: "Open App"
+    // is only offered when the pill is closed (it's pointless when already open).
+    private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Open App", action: #selector(openApp), keyEquivalent: ""))
-        menu.addItem(.separator())
+        if !DemoControl.mainWindowIsOpen {
+            menu.addItem(NSMenuItem(title: "Open App", action: #selector(openApp), keyEquivalent: ""))
+            menu.addItem(.separator())
+        }
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))
         return menu
-    }()
+    }
 
     // Set by the SwiftUI scene so AppKit can reopen the (possibly closed) window.
     var openMainWindow: (() -> Void)?
@@ -47,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp {
             // Attach the menu only for this click, then clear it so the next
             // left-click fires the action again instead of opening the menu.
-            item.menu = contextMenu
+            item.menu = makeContextMenu()
             item.button?.performClick(nil)
             item.menu = nil
         } else {

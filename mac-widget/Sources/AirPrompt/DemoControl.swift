@@ -25,6 +25,29 @@ enum DemoControl {
         }
     }
 
+    // The floating pill is SwiftUI's Window(id: "main"). SwiftUI namespaces the
+    // runtime identifier (e.g. "main-AppWindow-1"), so match on a contained
+    // "main" and exclude the status-bar item's own window.
+    static func mainWindow() -> NSWindow? {
+        NSApp.windows.first { win in
+            guard let id = win.identifier?.rawValue else { return false }
+            return id.contains("main")
+        }
+    }
+
+    static var mainWindowIsOpen: Bool {
+        mainWindow()?.isVisible == true
+    }
+
+    // Hide the pill without quitting: applicationShouldTerminateAfterLastWindow-
+    // Closed returns false, so ordering it out leaves the process (and menu-bar
+    // icon) alive. Reopened later via the "Open App" menu item.
+    static func closeMainWindow() {
+        DispatchQueue.main.async {
+            mainWindow()?.orderOut(nil)
+        }
+    }
+
     // Spawn watchdog detached so backend + tunnel come up automatically whenever
     // the widget app is launched standalone (e.g. from Finder). Stale tunnel
     // config from a prior run would otherwise cause the widget to render a QR
