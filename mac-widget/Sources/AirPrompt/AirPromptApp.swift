@@ -8,15 +8,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
 
     // Right-click menu (left-click opens the app directly instead). Rebuilt on
-    // every right-click so it reflects the CURRENT pill-window state: "Open App"
-    // is only offered when the pill is closed (it's pointless when already open).
+    // every right-click so it reflects the CURRENT pill-window state. The two
+    // items are mutually exclusive: when the pill is open show only "Quit" (it
+    // closes the pill); when it's closed show only "Open App" (nothing to close,
+    // so "Quit" would be a no-op).
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        if !DemoControl.mainWindowIsOpen {
+        if DemoControl.mainWindowIsOpen {
+            menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))
+        } else {
             menu.addItem(NSMenuItem(title: "Open App", action: #selector(openApp), keyEquivalent: ""))
-            menu.addItem(.separator())
         }
-        menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))
         return menu
     }
 
