@@ -64,8 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openMainWindow?()
     }
 
+    // "Quit" no longer terminates the process — it just closes the pill window
+    // (like the ✕ button) so the app stays resident and the menu-bar icon remains.
     @objc private func quit() {
-        NSApp.terminate(nil)
+        DemoControl.closeMainWindow()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
