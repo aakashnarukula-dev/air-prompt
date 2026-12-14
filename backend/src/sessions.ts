@@ -35,7 +35,8 @@ export class SessionStore {
   }
 
   find(id: string): Session | undefined {
-    return this.map.get(id);
+    const session = this.map.get(id);
+    return session && session.expiresAt > Date.now() ? session : undefined;
   }
 
   findByPairToken(token: string): Session | undefined {
@@ -108,7 +109,7 @@ export class SessionStore {
   }
 
   private assertOwner(id: string, userId: string): Session {
-    const s = this.map.get(id);
+    const s = this.find(id);
     if (!s) throw new Error("not_found: session not found");
     if (s.ownerUserId !== userId) throw new Error("forbidden: session owner mismatch");
     return s;

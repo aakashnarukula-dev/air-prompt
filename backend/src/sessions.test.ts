@@ -37,11 +37,18 @@ describe("SessionStore", () => {
   });
 
   it("expired sessions removed by reap", () => {
-    const short = new SessionStore({ ttlMs: 1 });
-    const s = short.create("u");
-    (short.find(s.id) as any).expiresAt = Date.now() - 1000;
-    short.reap();
-    expect(short.find(s.id)).toBeUndefined();
+    const s = store.create("u");
+    s.expiresAt = Date.now() - 1000;
+    store.reap();
+    expect(store.find(s.id)).toBeUndefined();
+  });
+
+  it("retires an expired pairing before the next cleanup interval", () => {
+    const s = store.create("u");
+    s.expiresAt = Date.now() - 1000;
+    expect(store.find(s.id)).toBeUndefined();
+    expect(store.findByPairToken(s.pairToken)).toBeUndefined();
+    expect(() => store.attachMac(s.id, "u", {} as any)).toThrow(/not_found/);
   });
 
   it("countActive returns only active sessions per owner", () => {

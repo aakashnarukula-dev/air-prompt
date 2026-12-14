@@ -19,15 +19,21 @@
 
 A cross-device dictation tool. Hold a button on your phone, speak, and the cleaned transcription appears in whichever Mac app has focus — email, Slack, code editor.
 
-Audio never leaves the phone. The phone does on-device speech recognition (Deepgram via WebSocket); only the resulting text is relayed through a local Node backend to the Mac widget.
+The phone streams microphone audio to the Node backend, which sends it to
+Deepgram for transcription. Prompt mode also sends the transcript to Gemini
+for cleanup. The Mac widget receives the resulting text.
 
 ## How it works
+
+Install the backend and PWA dependencies with `npm ci` in each folder to use the updated WebSocket and build packages.
 
 1. Open the menu-bar widget on your Mac.
 2. Tap the QR icon — the widget shows a pairing QR.
 3. Scan it with your phone. The PWA opens.
 4. Press and hold **Hold to talk**. Speak. Release.
 5. Cleaned text auto-pastes into whichever Mac app was focused.
+
+If a pairing session expires, scan a new QR code to reconnect the phone.
 
 <p align="center">
   <img src="assets/walkthrough/07-prompt-vs-raw.png" alt="Raw vs Prompt mode">
