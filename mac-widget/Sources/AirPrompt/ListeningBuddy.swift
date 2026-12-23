@@ -7,19 +7,21 @@ struct ListeningBuddy: View {
     enum Phase { case meditating, listening, thinking }
     let phase: Phase
     let happy: Bool
+    let tap: BuddyTap?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let listening = phase == .listening
-        let paused = phase == .meditating || reduceMotion
+        let paused = (phase == .meditating && tap == nil) || reduceMotion
         let level = listening && !reduceMotion ? CGFloat(meter.levels.bars.max()) : 0
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused)) { tick in
+        TimelineView(.animation(minimumInterval: tap == nil ? 1.0 / 15 : 1.0 / 30, paused: paused)) { tick in
             let time = tick.date.timeIntervalSinceReferenceDate
             let breathing = listening && !reduceMotion ? sin(time * 3.3) : 0
             let blink = !paused && time.truncatingRemainder(dividingBy: 3.7) < 0.13
+            let age = tap.map { max(0, ProcessInfo.processInfo.systemUptime - $0.time) } ?? 0
             BuddyPose(lift: listening ? 1 : 0, thought: phase == .thinking ? 1 : 0,
                       cycle: reduceMotion ? 0 : time * 2 * .pi, energy: level, bob: breathing,
-                      blink: blink, happy: happy)
+                      blink: blink, happy: happy, mood: tap?.mood, age: reduceMotion ? 0 : age)
                 .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.71), value: phase)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
         }
@@ -36,11 +38,16 @@ private struct BuddyPose: View, Animatable {
     let bob: CGFloat
     let blink: Bool
     let happy: Bool
+    let mood: BuddyTap.Mood?
+    let age: TimeInterval
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
         get { .init(.init(lift, thought), energy) }
         set { lift = newValue.first.first; thought = newValue.first.second; energy = newValue.second }
     }
 
+    // The character is 24 pt tall. Allow the sprout and reaction marks to
+    // bounce past the drawing bounds without changing the button layout.
+    private let margin: CGFloat = 3
     private let ink = Color(red: 0.18, green: 0.08, blue: 0.08)
     private let peach = Color(red: 1, green: 0.47, blue: 0.31)
     private let gold = Color(red: 1, green: 0.70, blue: 0.15)
@@ -48,7 +55,8 @@ private struct BuddyPose: View, Animatable {
 
     var body: some View {
         Canvas { ctx, size in
-            ctx.scaleBy(x: size.width / 64, y: size.height / 56)
+            ctx.translateBy(x: margin, y: margin)
+            ctx.scaleBy(x: (size.width - 2 * margin) / 64, y: (size.height - 2 * margin) / 56)
             let pose = min(1, max(0, lift))
             let thinking = min(1, max(0, thought))
             let nod = thinking * sin(cycle)
@@ -65,6 +73,16 @@ private struct BuddyPose: View, Animatable {
                 return path
             }
             let pen = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+            // Bounce on a friendly tap, recoil on a double tap, then shake.
+            if let mood {
+                let wave = sin(age * 2 * .pi * 3) * exp(-age * 4)
+                let shake = sin(age * 2 * .pi * 8) * exp(-age * 2.5)
+                let irritated = mood == .irritated
+                let jump = mood == .surprised ? 5.0 : 3.5
+                ctx.translateBy(x: 32 + (irritated ? 4 * shake : 0), y: 28 - (irritated ? 0 : jump * wave))
+                ctx.rotate(by: .degrees(irritated ? shake * 9 : wave * 9))
+                ctx.translateBy(x: -32, y: -28)
+            }
             // Keep the crossed legs planted as the upper body leans in.
             ctx.fill(oval(32, 40, 11, 11), with: .color(mint))
             ctx.fill(oval(32, 47, 12, 3), with: .color(teal))
@@ -108,30 +126,34 @@ private struct BuddyPose: View, Animatable {
                 head.fill(oval(x, 22, 3.8*ear, 4.4*ear), with: .color(peach))
             }
             head.fill(oval(32, 21.5, 18, 15.6), with: .linearGradient(
-                Gradient(colors: [lemon, gold]), startPoint: CGPoint(x: 32, y: 10), endPoint: CGPoint(x: 32, y: 37)))
-            for side: CGFloat in [-1, 1] {
-                let x = 32 + side * 7 - pose * 1.6
-                head.fill(oval(32+side*12, 26.5, 3.6, 2.2), with: .color(peach))
-                if max(pose, thinking) < 0.15 || blink {
-                    head.stroke(curve(.init(x: x-3.4, y: 20.5), .init(x: x, y: happy ? 15 : 25),
-                                      .init(x: x+3.4, y: 20.5)), with: .color(ink), style: pen)
-                } else {
-                    let r = (5.7 + side * 0.45) * min(1, max(pose, thinking) * 1.8)
-                    head.fill(oval(x, 20.7, r, r+0.65), with: .color(.white))
-                    let gazeX = x + 1 + thinking * (1 + sin(cycle) * 0.8)
-                    let gazeY = 20.7 - 2 * thinking
-                    head.fill(oval(gazeX, gazeY, r*0.69, r*0.83), with: .color(ink))
-                    head.fill(oval(gazeX-0.8, gazeY-1.9, 1.4, 1.4), with: .color(.white))
-                    let y = 12.7 - energy * 1.7 - side
-                    head.stroke(curve(.init(x: x-2.4, y: y), .init(x: x, y: y-1.7),
-                                      .init(x: x+2.3, y: y+0.2)), with: .color(ink), style: pen)
-                }
-            }
-            if pose > 0.5 {
-                head.fill(oval(30, 30, 2.3 + energy, 2.5 + 1.3*energy), with: .color(ink))
+                Gradient(colors: mood == .irritated ? [.red, peach, gold] : [lemon, gold]), startPoint: CGPoint(x: 32, y: 10), endPoint: CGPoint(x: 32, y: 37)))
+            if let mood {
+                drawReaction(mood, in: &head)
             } else {
-                head.stroke(curve(.init(x: 28, y: 27.5), .init(x: 32, y: happy ? 34 : 32),
-                                  .init(x: 36, y: 27.5)), with: .color(ink), style: pen)
+                for side: CGFloat in [-1, 1] {
+                    let x = 32 + side * 7 - pose * 1.6
+                    head.fill(oval(32+side*12, 26.5, 3.6, 2.2), with: .color(peach))
+                    if max(pose, thinking) < 0.15 || blink {
+                        head.stroke(curve(.init(x: x-3.4, y: 20.5), .init(x: x, y: happy ? 15 : 25),
+                                          .init(x: x+3.4, y: 20.5)), with: .color(ink), style: pen)
+                    } else {
+                        let r = (5.7 + side * 0.45) * min(1, max(pose, thinking) * 1.8)
+                        head.fill(oval(x, 20.7, r, r+0.65), with: .color(.white))
+                        let gazeX = x + 1 + thinking * (1 + sin(cycle) * 0.8)
+                        let gazeY = 20.7 - 2 * thinking
+                        head.fill(oval(gazeX, gazeY, r*0.69, r*0.83), with: .color(ink))
+                        head.fill(oval(gazeX-0.8, gazeY-1.9, 1.4, 1.4), with: .color(.white))
+                        let y = 12.7 - energy * 1.7 - side
+                        head.stroke(curve(.init(x: x-2.4, y: y), .init(x: x, y: y-1.7),
+                                          .init(x: x+2.3, y: y+0.2)), with: .color(ink), style: pen)
+                    }
+                }
+                if pose > 0.5 {
+                    head.fill(oval(30, 30, 2.3 + energy, 2.5 + 1.3*energy), with: .color(ink))
+                } else {
+                    head.stroke(curve(.init(x: 28, y: 27.5), .init(x: 32, y: happy ? 34 : 32),
+                                      .init(x: 36, y: 27.5)), with: .color(ink), style: pen)
+                }
             }
             // Tap the chin and follow three bouncing dots during cleanup.
             if thinking > 0 {
@@ -166,6 +188,62 @@ private struct BuddyPose: View, Animatable {
             hand.closeSubpath()
             ctx.stroke(hand, with: .color(ink), style: pen)
             ctx.fill(hand, with: .color(.white))
+        }
+        .padding(-margin)
+    }
+}
+
+private extension BuddyPose {
+    func drawReaction(_ mood: BuddyTap.Mood, in face: inout GraphicsContext) {
+        func dot(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ color: Color) {
+            let rect = CGRect(x: x-r, y: y-r, width: 2*r, height: 2*r)
+            face.fill(Path(ellipseIn: rect), with: .color(color))
+        }
+        func stroke(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ color: Color = .black, width: CGFloat = 3) {
+            var path = Path()
+            path.move(to: a)
+            path.addQuadCurve(to: c, control: b)
+            face.stroke(path, with: .color(color), style: .init(lineWidth: width, lineCap: .round))
+        }
+        func eye(_ x: CGFloat, radius: CGFloat) {
+            dot(x, 20, radius, .white)
+            dot(x, 20, radius * 0.65, ink)
+            dot(x-1, 18, 1.5, .white)
+        }
+
+        switch mood {
+        case .delighted:
+            for x: CGFloat in [20, 44] { dot(x, 26, 3.4, peach) }
+            eye(24.5, radius: 5.7)
+            stroke(.init(x: 35, y: 21), .init(x: 39, y: 15), .init(x: 43, y: 21), ink)
+            stroke(.init(x: 26, y: 27), .init(x: 32, y: 36), .init(x: 38, y: 27), ink, width: 4)
+            var heart = Path()
+            heart.move(to: .init(x: 11, y: 15))
+            heart.addCurve(to: .init(x: 11, y: 5), control1: .init(x: -5, y: 5), control2: .init(x: 7, y: -2))
+            heart.addCurve(to: .init(x: 11, y: 15), control1: .init(x: 16, y: -2), control2: .init(x: 26, y: 5))
+            face.fill(heart, with: .color(.pink))
+        case .surprised:
+            eye(24, radius: 7)
+            eye(40, radius: 7.8)
+            dot(32, 31, 3.8, ink)
+            stroke(.init(x: 7, y: 2), .init(x: 8, y: 5), .init(x: 9, y: 9), .white, width: 4)
+            dot(10, 14, 2, .white)
+        case .irritated:
+            for side: CGFloat in [-1, 1] {
+                let x = 32 + 7 * side
+                dot(x, 22, 4.6, .white)
+                dot(x - side, 22, 2.7, ink)
+                stroke(.init(x: x+side*6, y: 14), .init(x: x, y: 18),
+                       .init(x: x-side*4, y: 20), ink, width: 4)
+            }
+            stroke(.init(x: 26, y: 32), .init(x: 32, y: 26), .init(x: 38, y: 32), ink)
+            // Four inward corners make a little comic anger symbol.
+            for dx: CGFloat in [-1, 1] {
+                for dy: CGFloat in [-1, 1] {
+                    stroke(.init(x: 11+dx*7, y: 8+dy*2.4), .init(x: 11+dx*2, y: 8+dy*2),
+                           .init(x: 11+dx*2.4, y: 8+dy*7), .red, width: 2.7)
+                }
+            }
         }
     }
 }

@@ -39,6 +39,27 @@ enum MicCue: CaseIterable {
             samples.append(Int16(sample * 6_000).littleEndian)
         }
 
+        return CueAudio.wav(samples, rate: rate)
+    }
+}
+
+@MainActor
+final class MicSounds {
+    private let start = NSSound(data: MicCue.start.wav)
+    private let stop = NSSound(data: MicCue.stop.wav)
+
+    func play(_ cue: MicCue) {
+        let sound = cue == .start ? start : stop
+        // A rapid second toggle should immediately replace the previous cue.
+        if start?.isPlaying == true { start?.stop() }
+        if stop?.isPlaying == true { stop?.stop() }
+        sound?.currentTime = 0
+        sound?.play()
+    }
+}
+
+enum CueAudio {
+    static func wav(_ samples: [Int16], rate: Int) -> Data {
         // PCM WAV, mono, 16-bit. No bundled files or disk I/O.
         var data = Data()
         func write<T: FixedWidthInteger>(_ value: T) {
@@ -59,20 +80,5 @@ enum MicCue: CaseIterable {
         write(size)
         samples.withUnsafeBytes { data.append(contentsOf: $0) }
         return data
-    }
-}
-
-@MainActor
-final class MicSounds {
-    private let start = NSSound(data: MicCue.start.wav)
-    private let stop = NSSound(data: MicCue.stop.wav)
-
-    func play(_ cue: MicCue) {
-        let sound = cue == .start ? start : stop
-        // A rapid second toggle should immediately replace the previous cue.
-        if start?.isPlaying == true { start?.stop() }
-        if stop?.isPlaying == true { stop?.stop() }
-        sound?.currentTime = 0
-        sound?.play()
     }
 }

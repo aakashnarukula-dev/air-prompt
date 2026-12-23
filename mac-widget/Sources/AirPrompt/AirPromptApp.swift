@@ -79,6 +79,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sounds.target = self
             sounds.state = store.micSoundsEnabled ? .on : .off
         }
+        if useNotch {
+            let character = menu.addItem(withTitle: "Character Sounds", action: #selector(toggleCharacterSounds), keyEquivalent: "")
+            character.target = self
+            character.state = BuddySounds.enabled ? .on : .off
+        }
         let open = useNotch ? notch?.isVisible == true : DemoControl.mainWindowIsOpen
         let surface = useNotch ? "Notch" : "Widget"
         menu.addItem(withTitle: (open ? "Hide " : "Show ") + surface,
@@ -94,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func requestPasteAccess() { AccessibilityService.shared.requestIfNeeded() }
+    @objc private func toggleCharacterSounds() { BuddySounds.enabled.toggle() }
     @objc private func toggleMicSounds() { store?.micSoundsEnabled.toggle() }
     @objc private func toggleCleanup() { store?.useChatGPT.toggle() }
     @objc private func togglePhone() { store?.phoneEnabled.toggle() }

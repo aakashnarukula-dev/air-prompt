@@ -3,6 +3,7 @@ import SwiftUI
 struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
+    @StateObject private var reactions = BuddyReactions()
     private static let waveformScale: CGFloat = 0.74
     private static let buddyHeight: CGFloat = 24
 
@@ -32,10 +33,19 @@ struct NotchView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ListeningBuddy(meter: store.meter, phase: phase, happy: store.cleanGlow)
-                .frame(width: Self.buddyHeight * 64 / 56, height: Self.buddyHeight)
-                .offset(x: 3)
-                .frame(width: NotchLayout.wing, height: layout.height)
+            Button {
+                reactions.tap(recording: store.isRecording)
+            } label: {
+                ListeningBuddy(meter: store.meter, phase: phase, happy: store.cleanGlow, tap: reactions.current)
+                    .frame(width: Self.buddyHeight * 64 / 56, height: Self.buddyHeight)
+                    .offset(x: 3)
+                    .frame(width: NotchLayout.wing, height: layout.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Tap character")
+            .onChange(of: store.isRecording) { _, _ in reactions.reset() }
+            .onDisappear { reactions.reset() }
 
             // Keep the entire camera region free of controls.
             Color.clear.frame(width: layout.gap, height: layout.height)
