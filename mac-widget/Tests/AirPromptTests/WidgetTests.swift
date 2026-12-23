@@ -79,3 +79,33 @@ import Testing
     #expect(window.frame.origin == moved)
     withExtendedLifetime(follower) {}
 }
+
+@Test @MainActor func capturedPillHasNoDetachedSideStrokes() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 167, height: 58),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: WidgetView().environmentObject(WidgetStore()))
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(250))
+    let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: image)
+
+    // Above and below the midpoint, each rounded end should enter the pill
+    // just once. A detached vertical stroke creates an extra opaque run.
+    let width = image.pixelsWide
+    for y in [image.pixelsHigh / 3, image.pixelsHigh * 2 / 3] {
+        for edge in [0, width - 1] {
+            var runs = 0
+            var inside = false
+            for offset in 0..<(width / 6) {
+                let color = try #require(image.colorAt(x: abs(edge - offset), y: y))
+                let visible = color.alphaComponent > 0.02
+                if visible && !inside { runs += 1 }
+                inside = visible
+            }
+            #expect(runs == 1)
+        }
+    }
+}

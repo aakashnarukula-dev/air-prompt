@@ -29,6 +29,10 @@ struct WidgetView: View {
     }
 }
 
+// Continuous capsule strokes can leave detached lines at both ends in
+// bitmap captures. Share one circular outline across the fill and both borders.
+private let widgetOutline = Capsule(style: .circular)
+
 private struct CompactWidgetView: View {
     @ObservedObject var store: WidgetStore
     let drag: WidgetDrag
@@ -41,10 +45,10 @@ private struct CompactWidgetView: View {
         .padding(.vertical, 10)
         .frame(width: WidgetView.capsuleSize.width)
         .background(
-            Capsule(style: .continuous)
+            widgetOutline
                 .fill(.ultraThinMaterial)
                 .overlay(
-                    Capsule(style: .continuous)
+                    widgetOutline
                         .stroke(success ? Color.mint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: success ? 2 : 1)
                 )
                 .overlay(SnakeBorder(active: store.isProcessing))
@@ -142,14 +146,14 @@ private struct SnakeBorder: View {
     private func segment(from start: Double, length: Double) -> some View {
         let end = start + length
         if end <= 1.0 {
-            Capsule(style: .continuous)
+            widgetOutline
                 .trim(from: start, to: end)
                 .stroke(stroke, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
         } else {
-            Capsule(style: .continuous)
+            widgetOutline
                 .trim(from: start, to: 1.0)
                 .stroke(stroke, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-            Capsule(style: .continuous)
+            widgetOutline
                 .trim(from: 0.0, to: end - 1.0)
                 .stroke(stroke, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
         }
