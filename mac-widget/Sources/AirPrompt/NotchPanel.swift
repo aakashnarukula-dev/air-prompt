@@ -31,7 +31,7 @@ struct NotchLayout: Equatable {
 
     // The center of the menu bar can be entirely behind the camera.
     // Keep the controls in place and reserve the stroke below that cutout.
-    static let rimWidth: CGFloat = 2
+    static let rimWidth: CGFloat = 1
     var rimClearance: CGFloat { gap > 0 ? Self.rimWidth : 0 }
 
     var frame: CGRect {

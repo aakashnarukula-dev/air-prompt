@@ -4,6 +4,7 @@ struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
     @StateObject private var reactions = BuddyReactions()
+    private var fadingGlow = State(initialValue: false)
     private static let waveformScale: CGFloat = 0.74
     private static let buddyHeight: CGFloat = 24
 
@@ -29,6 +30,7 @@ struct NotchView: View {
 
     var body: some View {
         let celebrating = phase == .celebrating
+        let fading = celebrating && fadingGlow.wrappedValue
         HStack(spacing: 0) {
             Button {
                 reactions.tap(recording: store.isRecording)
@@ -51,7 +53,7 @@ struct NotchView: View {
             Color.clear.frame(width: layout.gap, height: layout.height)
 
             Button { store.toggleRecording() } label: {
-                WaveformIcon(meter: store.meter, state: store.waveformState)
+                WaveformIcon(meter: store.meter, state: fading ? .idle : store.waveformState)
                     .scaleEffect(Self.waveformScale)
                     .offset(x: -3)
                     .frame(width: NotchLayout.wing, height: layout.height)
@@ -67,12 +69,22 @@ struct NotchView: View {
         .overlay {
             if celebrating {
                 NotchSuccessGlow()
+                    .opacity(fading ? 0 : 1)
+                    .animation(.easeOut(duration: 0.22), value: fading)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
         .frame(height: layout.frame.height, alignment: .top)
         .ignoresSafeArea()
+        // Fade the notch highlights together, independently of the longer
+        // character celebration and floating widget. A new phase cancels this.
+        .task(id: celebrating) {
+            fadingGlow.wrappedValue = false
+            guard celebrating else { return }
+            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+            fadingGlow.wrappedValue = true
+        }
     }
 }
 
@@ -106,10 +118,9 @@ struct NotchShape: Shape {
 private struct NotchSuccessGlow: View {
     var body: some View {
         NotchShape()
-            .stroke(Color.mint.opacity(0.85), style: .init(
+            .stroke(Color.mint.opacity(0.75), style: .init(
                 lineWidth: NotchLayout.rimWidth, lineCap: .round, lineJoin: .round))
-            .shadow(color: .mint, radius: 2)
-            .shadow(color: .mint.opacity(0.65), radius: 5)
+            .shadow(color: .mint.opacity(0.45), radius: 1.5)
             .padding(.bottom, NotchLayout.rimWidth / 2)
             // Taper the tips and their glow where they meet the screen edge.
             .mask(LinearGradient(colors: [.clear, .white], startPoint: .top,
