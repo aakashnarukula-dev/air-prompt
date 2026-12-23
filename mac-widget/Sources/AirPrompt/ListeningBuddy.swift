@@ -4,7 +4,7 @@ import SwiftUI
 /// share the same pose so the glove stays cupped against the ear as it tilts.
 struct ListeningBuddy: View {
     @ObservedObject var meter: WaveformMeter
-    enum Phase { case meditating, listening, thinking, celebrating }
+    enum Phase { case sleeping, listening, thinking, celebrating }
     let phase: Phase
     let tap: BuddyTap?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -12,16 +12,18 @@ struct ListeningBuddy: View {
     var body: some View {
         let listening = phase == .listening
         let celebrating = phase == .celebrating && tap == nil
-        let paused = (phase == .meditating && tap == nil) || reduceMotion
+        let sleeping = phase == .sleeping && tap == nil
+        let frameInterval = sleeping ? 1.0 / 8 : (tap == nil && !celebrating ? 1.0 / 15 : 1.0 / 30)
         let level = listening && !reduceMotion ? CGFloat(meter.levels.bars.max()) : 0
-        TimelineView(.animation(minimumInterval: tap == nil && !celebrating ? 1.0 / 15 : 1.0 / 30, paused: paused)) { tick in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: reduceMotion)) { tick in
             let time = tick.date.timeIntervalSinceReferenceDate
             let breathing = listening && !reduceMotion ? sin(time * 3.3) : 0
-            let blink = !paused && time.truncatingRemainder(dividingBy: 3.7) < 0.13
+            let blink = !sleeping && !reduceMotion && time.truncatingRemainder(dividingBy: 3.7) < 0.13
             let age = tap.map { max(0, ProcessInfo.processInfo.systemUptime - $0.time) } ?? 0
             BuddyPose(lift: listening ? 1 : 0, thought: phase == .thinking ? 1 : 0,
                       cycle: reduceMotion ? 0 : time * 2 * .pi, energy: level, bob: breathing,
-                      blink: blink, cheer: celebrating ? 1 : 0, mood: tap?.mood, age: reduceMotion ? 0 : age)
+                      blink: blink, sleeping: sleeping, still: reduceMotion, cheer: celebrating ? 1 : 0,
+                      mood: tap?.mood, age: reduceMotion ? 0 : age)
                 .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.71), value: phase)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
         }
@@ -37,6 +39,8 @@ private struct BuddyPose: View, Animatable {
     var energy: CGFloat
     let bob: CGFloat
     let blink: Bool
+    let sleeping: Bool
+    let still: Bool
     var cheer: CGFloat
     let mood: BuddyTap.Mood?
     let age: TimeInterval
@@ -114,6 +118,10 @@ private struct BuddyPose: View, Animatable {
                 var palm = side > 0 ? CGPoint(x: handX, y: handY+5*pose) : CGPoint(x: 15, y: 42)
                 palm.x += side * 11 * joy
                 palm.y -= 23 * joy + 5 * hop
+                if sleeping {
+                    // Let the head rest on the gloves beside the knee.
+                    palm = CGPoint(x: side < 0 ? 17 : 27, y: 41)
+                }
                 let elbow = CGPoint(x: 32+side*(12+10*raised+12*joy), y: 46-9*joy)
                 let arm = curve(.init(x: 32+side*7, y: 37), elbow, palm)
                 ctx.stroke(arm, with: .color(mint), style: .init(lineWidth: 6.5, lineCap: .round))
@@ -125,8 +133,11 @@ private struct BuddyPose: View, Animatable {
             }
 
             var head = ctx
-            head.translateBy(x: 32 - 3 * lift - 3 * thinking, y: 31 - energy - bob * 0.45 - nod)
-            head.rotate(by: .degrees(-10 * lift + 4 * energy + 1.8 * bob + 7 * thinking + 3 * nod))
+            let headX = sleeping ? 25 : 32 - 3 * lift - 3 * thinking
+            let headY = sleeping ? 39 : 31 - energy - bob * 0.45 - nod
+            let tilt = sleeping ? -22 : -10 * lift + 4 * energy + 1.8 * bob + 7 * thinking + 3 * nod
+            head.translateBy(x: headX, y: headY)
+            head.rotate(by: .degrees(tilt))
             head.translateBy(x: -32, y: -31)
             // Two leaflets and a big, soft-cheeked face.
             for side: CGFloat in [-1, 1] {
@@ -143,6 +154,33 @@ private struct BuddyPose: View, Animatable {
                 Gradient(colors: mood == .irritated ? [.red, peach, gold] : [lemon, gold]), startPoint: CGPoint(x: 32, y: 10), endPoint: CGPoint(x: 32, y: 37)))
             if let mood {
                 drawReaction(mood, in: &head)
+            } else if sleeping {
+                for x: CGFloat in [25, 39] {
+                    let eyelid = curve(.init(x: x-3.8, y: 21), .init(x: x, y: 26), .init(x: x+3.8, y: 21))
+                    head.stroke(eyelid, with: .color(ink), style: pen)
+                }
+                head.fill(oval(31, 29, 2.7, 2.9), with: .color(ink))
+                // The puffs start at the mouth and drift past the cheek.
+                let breath = cycle / (2 * .pi * 2.8)
+                for offset: Double in still ? [0.52] : [0, 0.5] {
+                    let progress = still ? offset : (breath + offset).truncatingRemainder(dividingBy: 1)
+                    let radius = 2.4 + 3.2 * progress
+                    let puff = oval(34 + 33 * progress, 29 - 7 * progress * progress, radius, radius * 0.82)
+                    var air = head
+                    air.opacity = min(1, progress * 8) * (1 - progress * progress)
+                    air.fill(puff, with: .color(.mint.opacity(0.22)))
+                    air.stroke(puff, with: .color(.mint), style: .init(lineWidth: 2.3))
+                }
+                // Use drawn marks for a legible silhouette at 24 pt.
+                let sleepMarks: [(CGFloat, CGFloat, CGFloat)] = [(45, 16, 7), (54, 4, 11)]
+                for (x, y, width) in sleepMarks {
+                    var z = Path()
+                    z.move(to: CGPoint(x: x, y: y))
+                    z.addLine(to: CGPoint(x: x+width, y: y))
+                    z.addLine(to: CGPoint(x: x, y: y+width))
+                    z.addLine(to: CGPoint(x: x+width, y: y+width))
+                    ctx.stroke(z, with: .color(.mint), style: .init(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
+                }
             } else if joy > 0.5 {
                 // A broad grin and two mint twinkles read even at 24 points.
                 for side: CGFloat in [-1, 1] {

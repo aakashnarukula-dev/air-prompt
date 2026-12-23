@@ -12,7 +12,7 @@ struct NotchView: View {
         case .recording: return .listening
         case .processing: return .thinking
         case .success: return .celebrating
-        case .idle, .warning: return .meditating
+        case .idle, .warning: return .sleeping
         }
     }
 
@@ -23,7 +23,7 @@ struct NotchView: View {
     }
 
     private var status: String {
-        guard phase == .meditating else { return actionLabel }
+        guard phase == .sleeping else { return actionLabel }
         return store.cleanupNotice ?? store.fallbackReason ?? actionLabel
     }
 

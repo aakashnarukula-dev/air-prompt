@@ -77,7 +77,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
 
 @Test @MainActor func notchThinksAsSoonAsRecordingStops() {
     let store = WidgetStore(output: TestOutput())
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .sleeping)
     store.isRecording = true
     #expect(store.waveformState == .recording && store.waveformState.color == .mint)
     #expect(notchPhase(store) == .listening)
@@ -87,12 +87,12 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     #expect(notchPhase(store) == .thinking)
 }
 
-@Test @MainActor func cancellingCleanupRestoresMeditation() {
+@Test @MainActor func cancellingCleanupLetsCharacterSleep() {
     let store = WidgetStore(output: TestOutput()) { _ in "Cleaned." }
     store.sendTranscript(text: "raw")
     #expect(notchPhase(store) == .thinking)
     store.cancelLocalCleanup()
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .sleeping)
 }
 
 @Test @MainActor func normalCleanupPastesOnlyTheCleanResult() async throws {
@@ -112,7 +112,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     try await waitUntil { store.displayedWaveformState == .idle }
     #expect(notchPhase(store) == .celebrating)
     try await waitUntil { store.waveformState == .idle }
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .sleeping)
 }
 
 @Test @MainActor func fallbackDoesNotRepeatThePreviousSuccessGlow() async throws {
@@ -127,7 +127,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     store.sendTranscript(text: "second")
     try await waitUntil { output.pasted.count == 2 }
     #expect(store.usedRawFallback && store.waveformState == .idle)
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .sleeping)
 }
 
 @Test @MainActor func stalledCleanupPastesRawOnceEvenIfLateResultArrives() async throws {
@@ -146,7 +146,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     try await Task.sleep(for: .milliseconds(400))
     #expect(output.pasted == ["original words"])
     #expect(output.clipboard == "original words")
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .sleeping)
 }
 
 @Test @MainActor func cleanupFailurePreservesRawAndReportsMissingPermission() async throws {
@@ -155,7 +155,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     store.sendTranscript(text: "raw")
     try await waitUntil { !output.pasted.isEmpty }
     #expect(output.pasted == ["raw"] && store.cleanupNotice == nil)
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .sleeping)
     output.result = .permissionRequired
     store.sendTranscript(text: "another")
     try await waitUntil { store.cleanupNotice != nil }
