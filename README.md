@@ -48,7 +48,8 @@ the Codex app's Resources directory.
 ## Daily use
 
 Right-click the **menu-bar waveform** and select **Use Notch Mode** to switch
-between the floating widget and a fixed strip at the top of the screen.
+from the floating widget to a fixed strip at the top of the screen. Select
+**Use Widget** to switch back.
 The choice survives relaunches. The character cups its ear when listening.
 During processing it taps its chin while the mint waveform ripples.
 After successful cleanup, the mint waveform glow fades in 0.6 seconds.
@@ -56,8 +57,8 @@ The character raises both hands, bounces and returns to meditation.
 With Reduce Motion enabled, the poses and processing waveform stay still.
 Click the waveform on its right to start or stop. The strip fits around the
 camera, or sits at the top center of the primary display if there is no notch.
-Use the menu to hide or show it. Switch back to the widget for the two manual
-paste buttons and the draggable window at its saved position.
+The floating widget has two manual paste buttons and remembers its position
+when you drag it.
 
 Click the character once for a wink. Two or three quick taps surprise it.
 Four or more rapid taps make it grumpy. Leave it alone for a moment to let it

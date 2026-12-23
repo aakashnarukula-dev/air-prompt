@@ -71,9 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         menu.addItem(.separator())
-        let mode = menu.addItem(withTitle: "Use Notch Mode", action: #selector(toggleNotch), keyEquivalent: "")
-        mode.target = self
-        mode.state = useNotch ? .on : .off
+        let modeTitle = useNotch ? "Use Widget" : "Use Notch Mode"
+        menu.addItem(withTitle: modeTitle, action: #selector(toggleNotch), keyEquivalent: "").target = self
         if let store {
             let sounds = menu.addItem(withTitle: "Microphone Sounds", action: #selector(toggleMicSounds), keyEquivalent: "")
             sounds.target = self
@@ -84,10 +83,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             character.target = self
             character.state = BuddySounds.enabled ? .on : .off
         }
-        let open = useNotch ? notch?.isVisible == true : DemoControl.mainWindowIsOpen
-        let surface = useNotch ? "Notch" : "Widget"
-        menu.addItem(withTitle: (open ? "Hide " : "Show ") + surface,
-                     action: open ? #selector(hideWidget) : #selector(openApp), keyEquivalent: "").target = self
+        if !useNotch {
+            let open = DemoControl.mainWindowIsOpen
+            menu.addItem(withTitle: open ? "Hide Widget" : "Show Widget",
+                         action: open ? #selector(hideWidget) : #selector(openApp), keyEquivalent: "").target = self
+        }
         if !AccessibilityService.shared.isTrusted() {
             menu.addItem(withTitle: "Enable Auto-Paste…", action: #selector(requestPasteAccess), keyEquivalent: "").target = self
         }
@@ -164,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func hideWidget() {
-        if useNotch { notch?.hide() } else { DemoControl.closeMainWindow() }
+        DemoControl.closeMainWindow()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
