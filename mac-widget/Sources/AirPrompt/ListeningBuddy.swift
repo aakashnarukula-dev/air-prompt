@@ -4,19 +4,23 @@ import SwiftUI
 /// share the same pose so the glove stays cupped against the ear as it tilts.
 struct ListeningBuddy: View {
     @ObservedObject var meter: WaveformMeter
-    let listening: Bool
+    enum Phase { case meditating, listening, thinking }
+    let phase: Phase
     let happy: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let listening = phase == .listening
+        let paused = phase == .meditating || reduceMotion
         let level = listening && !reduceMotion ? CGFloat(meter.levels.bars.max()) : 0
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !listening || reduceMotion)) { tick in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused)) { tick in
             let time = tick.date.timeIntervalSinceReferenceDate
             let breathing = listening && !reduceMotion ? sin(time * 3.3) : 0
-            let blink = listening && !reduceMotion && time.truncatingRemainder(dividingBy: 3.7) < 0.13
-            BuddyPose(lift: listening ? 1 : 0, energy: level, bob: breathing,
+            let blink = !paused && time.truncatingRemainder(dividingBy: 3.7) < 0.13
+            BuddyPose(lift: listening ? 1 : 0, thought: phase == .thinking ? 1 : 0,
+                      cycle: reduceMotion ? 0 : time * 2 * .pi, energy: level, bob: breathing,
                       blink: blink, happy: happy)
-                .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.71), value: listening)
+                .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.71), value: phase)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
         }
         .aspectRatio(64.0 / 56, contentMode: .fit)
@@ -26,13 +30,15 @@ struct ListeningBuddy: View {
 
 private struct BuddyPose: View, Animatable {
     var lift: CGFloat
+    var thought: CGFloat
+    let cycle: Double
     var energy: CGFloat
     let bob: CGFloat
     let blink: Bool
     let happy: Bool
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { .init(lift, energy) }
-        set { lift = newValue.first; energy = newValue.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
+        get { .init(.init(lift, thought), energy) }
+        set { lift = newValue.first.first; thought = newValue.first.second; energy = newValue.second }
     }
 
     private let ink = Color(red: 0.18, green: 0.08, blue: 0.08)
@@ -44,6 +50,8 @@ private struct BuddyPose: View, Animatable {
         Canvas { ctx, size in
             ctx.scaleBy(x: size.width / 64, y: size.height / 56)
             let pose = min(1, max(0, lift))
+            let thinking = min(1, max(0, thought))
+            let nod = thinking * sin(cycle)
             let mint = Color(red: 0.33, green: 0.96, blue: 0.75)
             let jade = Color(red: 0.06, green: 0.67, blue: 0.58)
             let teal = Color(red: 0.03, green: 0.37, blue: 0.39)
@@ -70,14 +78,14 @@ private struct BuddyPose: View, Animatable {
                 ctx.fill(oval(32+side*7.5, 47.6, 4.1, 2.9), with: .color(gold))
             }
             // The palms rest on the knees. Swing the elbow out to cup the ear.
-            let handX = 49 + 6 * pose + 5 * sin(.pi * pose)
-            let handY = 42 - 21 * lift - energy
+            let handX = 49 + 6 * pose + 5 * sin(.pi * pose) - 11 * thinking
+            let handY = 42 - 21 * pose - energy - 7 * thinking - nod
             for side: CGFloat in [-1, 1] {
                 let raised = side > 0 ? pose : 0
                 let palm = side > 0 ? CGPoint(x: handX, y: handY+5*pose) : CGPoint(x: 15, y: 42)
                 let arm = curve(.init(x: 32+side*7, y: 37), .init(x: 32+side*(12+10*raised), y: 46), palm)
                 ctx.stroke(arm, with: .color(mint), style: .init(lineWidth: 6.5, lineCap: .round))
-                if raised < 0.45 {
+                if side < 0 || raised + thinking < 0.45 {
                     ctx.fill(oval(palm.x, palm.y, 5, 3), with: .color(.white))
                     ctx.stroke(oval(palm.x+side*2.6, palm.y-2.3, 2.2, 2.1),
                                with: .color(.white), style: pen)
@@ -85,8 +93,8 @@ private struct BuddyPose: View, Animatable {
             }
 
             var head = ctx
-            head.translateBy(x: 32 - 3 * lift, y: 31 - energy - bob * 0.45)
-            head.rotate(by: .degrees(-10 * lift + 4 * energy + 1.8 * bob))
+            head.translateBy(x: 32 - 3 * lift - 3 * thinking, y: 31 - energy - bob * 0.45 - nod)
+            head.rotate(by: .degrees(-10 * lift + 4 * energy + 1.8 * bob + 7 * thinking + 3 * nod))
             head.translateBy(x: -32, y: -31)
             // Two leaflets and a big, soft-cheeked face.
             for side: CGFloat in [-1, 1] {
@@ -104,14 +112,16 @@ private struct BuddyPose: View, Animatable {
             for side: CGFloat in [-1, 1] {
                 let x = 32 + side * 7 - pose * 1.6
                 head.fill(oval(32+side*12, 26.5, 3.6, 2.2), with: .color(peach))
-                if pose < 0.15 || blink {
+                if max(pose, thinking) < 0.15 || blink {
                     head.stroke(curve(.init(x: x-3.4, y: 20.5), .init(x: x, y: happy ? 15 : 25),
                                       .init(x: x+3.4, y: 20.5)), with: .color(ink), style: pen)
                 } else {
-                    let r = (5.7 + side * 0.45) * min(1, pose * 1.8)
+                    let r = (5.7 + side * 0.45) * min(1, max(pose, thinking) * 1.8)
                     head.fill(oval(x, 20.7, r, r+0.65), with: .color(.white))
-                    head.fill(oval(x+1, 20.7, r*0.69, r*0.83), with: .color(ink))
-                    head.fill(oval(x+0.2, 18.8, 1.4, 1.4), with: .color(.white))
+                    let gazeX = x + 1 + thinking * (1 + sin(cycle) * 0.8)
+                    let gazeY = 20.7 - 2 * thinking
+                    head.fill(oval(gazeX, gazeY, r*0.69, r*0.83), with: .color(ink))
+                    head.fill(oval(gazeX-0.8, gazeY-1.9, 1.4, 1.4), with: .color(.white))
                     let y = 12.7 - energy * 1.7 - side
                     head.stroke(curve(.init(x: x-2.4, y: y), .init(x: x, y: y-1.7),
                                       .init(x: x+2.3, y: y+0.2)), with: .color(ink), style: pen)
@@ -123,10 +133,25 @@ private struct BuddyPose: View, Animatable {
                 head.stroke(curve(.init(x: 28, y: 27.5), .init(x: 32, y: happy ? 34 : 32),
                                   .init(x: 36, y: 27.5)), with: .color(ink), style: pen)
             }
+            // Tap the chin and follow three bouncing dots during cleanup.
+            if thinking > 0 {
+                var thoughtLayer = ctx
+                thoughtLayer.opacity = thinking
+                for index in 0..<3 {
+                    let wave = max(0, sin(cycle - Double(index) * 0.95))
+                    let x = 46 + CGFloat(index) * 7
+                    let dot = oval(x, 8 - wave * 4, 2.6, 2.6)
+                    thoughtLayer.fill(dot, with: .color(index == 1 ? .white : mint))
+                }
+                thoughtLayer.fill(oval(handX, handY, 5.5, 4.3), with: .color(.white))
+                let finger = curve(.init(x: handX+2, y: handY), .init(x: handX, y: handY-4),
+                                   .init(x: handX-4, y: handY-6))
+                thoughtLayer.stroke(finger, with: .color(.white), style: .init(lineWidth: 4, lineCap: .round))
+            }
             // A white glove makes the listening gesture visible at menu-bar size.
             ctx.translateBy(x: handX, y: handY)
             ctx.rotate(by: .degrees(55 * (1-lift)))
-            ctx.opacity = min(1, pose * 2)
+            ctx.opacity = pose
             var hand = Path()
             hand.move(to: .init(x: -4.6, y: 10))
             hand.addCurve(to: .init(x: -7, y: 5.8), control1: .init(x: -5, y: 8), control2: .init(x: -9, y: 7.4))

@@ -49,7 +49,9 @@ the Codex app's Resources directory.
 
 Right-click the **menu-bar waveform** and select **Use Notch Mode** to switch
 between the floating widget and a fixed strip at the top of the screen.
-The choice survives relaunches. The little character meditates when idle and cups its ear while recording.
+The choice survives relaunches. The character cups its ear when listening,
+taps its chin while speech recognition and cleanup finish, then returns to
+meditation. With Reduce Motion enabled, each pose stays still.
 Click the waveform on its right to start or stop. The strip fits around the
 camera, or sits at the top center of the primary display if there is no notch.
 Use the menu to hide or show it. Switch back to the widget for the two manual

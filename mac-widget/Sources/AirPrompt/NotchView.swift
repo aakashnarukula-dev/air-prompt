@@ -3,22 +3,33 @@ import SwiftUI
 struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
+    var phase: ListeningBuddy.Phase {
+        if store.isRecording { return .listening }
+        if store.isFinalizingSpeech || store.isProcessing { return .thinking }
+        return .meditating
+    }
+
     private var waveformColor: Color {
         if store.isRecording { return .red }
-        if store.isProcessing { return .cyan }
+        if phase == .thinking { return .cyan }
         if store.cleanupNotice != nil { return .orange }
         return store.cleanGlow ? .mint : .white
     }
 
+    private var actionLabel: String {
+        if store.isFinalizingSpeech { return "Finishing dictation" }
+        if phase == .thinking { return "Cleaning transcript" }
+        return store.isRecording ? "Stop recording" : "Start recording"
+    }
+
     private var status: String {
-        if store.isRecording { return "Stop recording" }
-        if store.isProcessing { return "Cleaning transcript" }
-        return store.cleanupNotice ?? store.fallbackReason ?? "Start recording"
+        guard phase == .meditating else { return actionLabel }
+        return store.cleanupNotice ?? store.fallbackReason ?? actionLabel
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            ListeningBuddy(meter: store.meter, listening: store.isRecording, happy: store.cleanGlow)
+            ListeningBuddy(meter: store.meter, phase: phase, happy: store.cleanGlow)
                 .frame(width: 42, height: min(36, layout.height - 2))
                 .offset(x: 3)
                 .frame(width: NotchLayout.wing, height: layout.height)
@@ -34,9 +45,8 @@ struct NotchView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(store.isProcessing)
-            .accessibilityLabel(store.isProcessing ? "Cleaning transcript" :
-                (store.isRecording ? "Stop recording" : "Start recording"))
+            .disabled(phase == .thinking)
+            .accessibilityLabel(actionLabel)
             .help(status)
         }
         .background(NotchShape().fill(.black))

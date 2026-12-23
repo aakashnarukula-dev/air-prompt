@@ -98,7 +98,7 @@ final class WidgetStore: ObservableObject {
     // we stitch segments together so pauses don't wipe earlier text.
     private var dictation = Dictation()
     private var speechDeadline: Task<Void, Never>?
-    private var userStoppedRecording: Bool = false
+    @Published private(set) var isFinalizingSpeech = false
     // True while the async permission chain in startRecording is in flight but
     // beginRecognition has not yet set isRecording. Dedupes overlapping presses
     // and lets stopRecording mark a "should abort" intent via wantsToRecord.
@@ -475,6 +475,9 @@ final class WidgetStore: ObservableObject {
             return
         }
         self.speechRecognizer = recognizer
+        speechDeadline?.cancel()
+        speechDeadline = nil
+        isFinalizingSpeech = false
 
         recognitionGeneration += 1
         recognitionTask?.cancel()
@@ -537,7 +540,6 @@ final class WidgetStore: ObservableObject {
 
         if useChatGPT && clean == nil { prepared = PreparedCleanup() }
         isRecording = true
-        userStoppedRecording = false
         dictation = Dictation()
         state = "receiving"
         liveText = "Listening…"
@@ -659,7 +661,7 @@ final class WidgetStore: ObservableObject {
                     self.dictation.update(text)
                     guard taskEnded else { return }
                     self.dictation.commit()
-                    if self.userStoppedRecording || fatalMessage != nil {
+                    if self.isFinalizingSpeech || fatalMessage != nil {
                         self.completeDictation(error: fatalMessage)
                     } else if self.isRecording {
                         self.restartRecognitionTask()
@@ -687,7 +689,7 @@ final class WidgetStore: ObservableObject {
     func stopRecording() {
         wantsToRecord = false
         guard isRecording else { return }
-        userStoppedRecording = true
+        isFinalizingSpeech = true
         audioEngine.stop()
         audioTap.finish()
         isRecording = false
@@ -696,7 +698,7 @@ final class WidgetStore: ObservableObject {
         let generation = recognitionGeneration
         speechDeadline = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
-            guard let self, self.recognitionGeneration == generation, self.userStoppedRecording else { return }
+            guard let self, self.recognitionGeneration == generation, self.isFinalizingSpeech else { return }
             self.completeDictation(error: nil)
         }
     }
@@ -713,6 +715,7 @@ final class WidgetStore: ObservableObject {
     }
 
     private func finalizeRecording() {
+        isFinalizingSpeech = false
         speechDeadline?.cancel()
         speechDeadline = nil
         if audioEngine.isRunning {

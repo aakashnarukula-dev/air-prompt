@@ -67,15 +67,42 @@ private func waitUntil(_ ready: () -> Bool) async throws {
     try #require(ready())
 }
 
+@MainActor
+private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
+    let layout = NotchLayout(frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                             inset: 0, left: nil, right: nil)
+    return NotchView(store: store, layout: layout).phase
+}
+
+@Test @MainActor func notchThinksAsSoonAsRecordingStops() {
+    let store = WidgetStore(output: TestOutput())
+    #expect(notchPhase(store) == .meditating)
+    store.isRecording = true
+    #expect(notchPhase(store) == .listening)
+    store.stopRecording()
+    #expect(!store.isProcessing && store.isFinalizingSpeech)
+    #expect(notchPhase(store) == .thinking)
+}
+
+@Test @MainActor func cancellingCleanupRestoresMeditation() {
+    let store = WidgetStore(output: TestOutput()) { _ in "Cleaned." }
+    store.sendTranscript(text: "raw")
+    #expect(notchPhase(store) == .thinking)
+    store.cancelLocalCleanup()
+    #expect(notchPhase(store) == .meditating)
+}
+
 @Test @MainActor func normalCleanupPastesOnlyTheCleanResult() async throws {
     let output = TestOutput()
     let store = WidgetStore(output: output) { _ in "Cleaned." }
     store.sendTranscript(text: "um cleaned")
+    #expect(notchPhase(store) == .thinking)
     #expect(output.clipboard == "um cleaned")
     try await waitUntil { !output.pasted.isEmpty }
     #expect(output.pasted == ["Cleaned."])
     #expect(store.lastRawText == "um cleaned" && store.lastText == "Cleaned.")
     #expect(!store.isProcessing && !store.usedRawFallback)
+    #expect(notchPhase(store) == .meditating)
 }
 
 @Test @MainActor func stalledCleanupPastesRawOnceEvenIfLateResultArrives() async throws {
@@ -87,12 +114,14 @@ private func waitUntil(_ ready: () -> Bool) async throws {
         }
     }
     store.sendTranscript(text: "original words")
+    #expect(notchPhase(store) == .thinking)
     try await waitUntil { !output.pasted.isEmpty }
     #expect(output.pasted == ["original words"])
     #expect(!store.isProcessing && store.usedRawFallback && store.lastText.isEmpty)
     try await Task.sleep(for: .milliseconds(400))
     #expect(output.pasted == ["original words"])
     #expect(output.clipboard == "original words")
+    #expect(notchPhase(store) == .meditating)
 }
 
 @Test @MainActor func cleanupFailurePreservesRawAndReportsMissingPermission() async throws {
@@ -101,6 +130,7 @@ private func waitUntil(_ ready: () -> Bool) async throws {
     store.sendTranscript(text: "raw")
     try await waitUntil { !output.pasted.isEmpty }
     #expect(output.pasted == ["raw"] && store.cleanupNotice == nil)
+    #expect(notchPhase(store) == .meditating)
     output.result = .permissionRequired
     store.sendTranscript(text: "another")
     try await waitUntil { store.cleanupNotice != nil }
