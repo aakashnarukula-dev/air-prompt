@@ -127,6 +127,7 @@ struct SnakeBorder<Outline: Shape>: View {
     let active: Bool
     var lineWidth: CGFloat = 2.2
     var glowRadius: CGFloat = 6
+    var wraps = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let segLen: Double = 0.22
@@ -135,7 +136,8 @@ struct SnakeBorder<Outline: Shape>: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion)) { context in
-            let phase = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+            let elapsed = context.date.timeIntervalSinceReferenceDate
+            let phase = reduceMotion ? (wraps ? 0 : 0.5) : elapsed.truncatingRemainder(dividingBy: period) / period
             ZStack {
                 segment(from: phase, length: segLen)
             }
@@ -147,11 +149,18 @@ struct SnakeBorder<Outline: Shape>: View {
 
     @ViewBuilder
     private func segment(from start: Double, length: Double) -> some View {
-        let end = start + length
         let style = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-        outline.trim(from: start, to: min(end, 1)).stroke(stroke, style: style)
-        if end > 1 {
-            outline.trim(from: 0, to: end - 1).stroke(stroke, style: style)
+        if wraps {
+            let end = start + length
+            outline.trim(from: start, to: min(end, 1)).stroke(stroke, style: style)
+            if end > 1 {
+                outline.trim(from: 0, to: end - 1).stroke(stroke, style: style)
+            }
+        } else {
+            // Travel one extra segment length so the tail leaves the open
+            // path before the next pass begins. Never draw two separate tips.
+            let head = start * (1 + length)
+            outline.trim(from: max(0, head - length), to: min(head, 1)).stroke(stroke, style: style)
         }
     }
 }

@@ -66,8 +66,7 @@ struct NotchView: View {
         .background(NotchShape().fill(.black))
         .overlay {
             if showingRim {
-                NotchRim(cameraGap: layout.gap, success: phase == .celebrating)
-                    .padding(.vertical, NotchLayout.rimWidth / 2)
+                NotchRim(success: phase == .celebrating)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -84,18 +83,15 @@ private struct NotchWaveformStyle: ButtonStyle {
     }
 }
 
-// Start and finish at the edges of the camera. The moving segment wraps
-// between them without spending any part of its cycle behind the cutout.
+// The black fill implicitly closes across the screen edge. Leave the
+// stroke open so neither processing nor success draws a top border.
 struct NotchShape: Shape {
-    var cameraGap: CGFloat = 0
-
     func path(in rect: CGRect) -> Path {
         let w = rect.width, h = rect.height
         let lip: CGFloat = 7
         let r = min(13, max(0, h - lip))
         var path = Path()
-        path.move(to: CGPoint(x: (w - cameraGap) / 2, y: 0))
-        path.addLine(to: .zero)
+        path.move(to: .zero)
         path.addQuadCurve(to: CGPoint(x: lip, y: lip), control: CGPoint(x: lip, y: 0))
         path.addLine(to: CGPoint(x: lip, y: h - r))
         path.addQuadCurve(to: CGPoint(x: lip + r, y: h), control: CGPoint(x: lip, y: h))
@@ -103,19 +99,16 @@ struct NotchShape: Shape {
         path.addQuadCurve(to: CGPoint(x: w - lip, y: h - r), control: CGPoint(x: w - lip, y: h))
         path.addLine(to: CGPoint(x: w - lip, y: lip))
         path.addQuadCurve(to: CGPoint(x: w, y: 0), control: CGPoint(x: w - lip, y: 0))
-        path.addLine(to: CGPoint(x: (w + cameraGap) / 2, y: 0))
-        if cameraGap == 0 { path.closeSubpath() }
         return path
     }
 }
 
 private struct NotchRim: View {
-    let cameraGap: CGFloat
     let success: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let outline = NotchShape(cameraGap: cameraGap)
+        let outline = NotchShape()
         ZStack {
             if success {
                 outline
@@ -124,9 +117,14 @@ private struct NotchRim: View {
                     .shadow(color: .mint, radius: 2)
                     .shadow(color: .mint.opacity(0.65), radius: 5)
             } else {
-                SnakeBorder(outline: outline, active: true, lineWidth: NotchLayout.rimWidth, glowRadius: 3)
+                SnakeBorder(outline: outline, active: true, lineWidth: NotchLayout.rimWidth,
+                            glowRadius: 3, wraps: false)
             }
         }
+        .padding(.bottom, NotchLayout.rimWidth / 2)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: success)
+        // Taper the tips and their glow where they meet the screen edge.
+        .mask(LinearGradient(colors: [.clear, .white], startPoint: .top,
+                             endPoint: UnitPoint(x: 0.5, y: 0.14)))
     }
 }

@@ -41,13 +41,16 @@ import Testing
     #expect(!panel.isKeyWindow)
 }
 
-@Test func notchBorderWrapsAtCameraAndClosesOnOtherDisplays() throws {
-    for gap: CGFloat in [0, 208] {
-        let width = 2 * NotchLayout.wing + gap
-        let rim = NotchShape(cameraGap: gap).path(in: CGRect(x: 0, y: 0, width: width, height: 38))
-        let start = try #require(rim.trimmedPath(from: 0, to: 0.01).currentPoint)
-        #expect(start.y == 0 && start.x < NotchLayout.wing)
-        #expect(rim.currentPoint == CGPoint(x: NotchLayout.wing + gap, y: 0))
-        #expect(rim.boundingRect == CGRect(x: 0, y: 0, width: width, height: 38))
+@Test func notchBorderFollowsOnlyTheSidesAndBottom() throws {
+    for size in [CGSize(width: 108, height: 29), CGSize(width: 316, height: 39)] {
+        let rect = CGRect(origin: .zero, size: size)
+        let rim = NotchShape().path(in: rect)
+        let left = try #require(rim.trimmedPath(from: 0, to: 0.05).currentPoint)
+        let bottom = try #require(rim.trimmedPath(from: 0, to: 0.5).currentPoint)
+        let right = try #require(rim.trimmedPath(from: 0, to: 0.95).currentPoint)
+        #expect(left.x < 8 && left.y > 0)
+        #expect(bottom.y == rect.maxY)
+        #expect(right.x > rect.maxX - 8 && right.y > 0)
+        #expect(rim.currentPoint == CGPoint(x: rect.maxX, y: 0))
     }
 }
