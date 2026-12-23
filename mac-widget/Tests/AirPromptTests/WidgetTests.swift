@@ -6,11 +6,35 @@ import Testing
 @Test func positionSurvivesRelaunchAndScreenChanges() {
     let visible = CGRect(x: -1440, y: 80, width: 1440, height: 800)
     let size = CGSize(width: 189, height: 58)
-    #expect(WidgetPlacement.origin(size: size, visible: visible, saved: nil) == CGPoint(x: -201, y: 92))
+    let screen = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+    func origin(_ saved: CGPoint?) -> CGPoint {
+        WidgetPlacement.origin(size: size, visible: visible, saved: saved, screen: screen, dock: nil)
+    }
+    #expect(origin(nil) == CGPoint(x: -201, y: 92))
     let saved = CGPoint(x: -700, y: 173)
-    #expect(WidgetPlacement.origin(size: size, visible: visible, saved: saved) == saved)
-    #expect(WidgetPlacement.origin(size: size, visible: visible, saved: CGPoint(x: -1600, y: 920)) == CGPoint(x: -1440, y: 822))
-    #expect(WidgetPlacement.origin(size: size, visible: visible, saved: .zero) == CGPoint(x: -189, y: 80))
+    #expect(origin(saved) == saved)
+    #expect(origin(CGPoint(x: -1600, y: 920)) == CGPoint(x: -1440, y: 822))
+    #expect(origin(.zero) == CGPoint(x: -189, y: 80))
+}
+
+@Test func widgetFitsBesideBottomDock() {
+    let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+    let visible = CGRect(x: 0, y: 80, width: 1710, height: 994)
+    let dock = CGRect(x: 336, y: 10, width: 1038, height: 74)
+    let size = CGSize(width: 136, height: 58)
+    func place(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        WidgetPlacement.origin(size: size, visible: visible, saved: CGPoint(x: x, y: y),
+                               screen: screen, dock: dock)
+    }
+    #expect(place(1527, 10) == CGPoint(x: 1527, y: 10))
+    #expect(place(85, 10) == CGPoint(x: 85, y: 10))
+    #expect(place(1600, -20) == CGPoint(x: 1574, y: 0))
+    #expect(place(201, 10).y == 80)
+    #expect(place(1373, 10).y == 80)
+    #expect(place(850, 10).y == 80)
+    #expect(place(1527, 1100).y == 1016)
+    #expect(WidgetPlacement.origin(size: size, visible: visible, saved: nil,
+                                   screen: screen, dock: dock) == CGPoint(x: 1562, y: 92))
 }
 
 @Test func noPollingWhenHiddenOrOnASingleDisplay() {

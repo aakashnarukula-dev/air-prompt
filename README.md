@@ -67,7 +67,7 @@ settle. These clicks never toggle dictation. The character stays silent while
 the mic is open. To mute just the tap sounds, right-click the menu-bar waveform
 in Notch Mode and turn off **Character Sounds**.
 
-1. Drag anywhere on the widget, including the buttons, to move it. Click without dragging to use a button. It remembers a location per display.
+1. Drag anywhere on the widget, including the buttons, to move it. Click without dragging to use a button. It remembers a location per display. With Accessibility access enabled, you can park it in the space on either side of the bottom Dock.
 2. Click the waveform to start and stop, or double-tap Control. A rising chime
    confirms the microphone is on. A descending sound plays when it stops.
    Right-click the menu-bar waveform and uncheck **Microphone Sounds** for silence.
