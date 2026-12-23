@@ -4,8 +4,7 @@ struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
     private static let waveformScale: CGFloat = 0.74
-    // Round up to include the clear space above the sprout and below the feet.
-    private static let buddyHeight = (WaveformIcon.restingHeight * waveformScale).rounded(.up)
+    private static let buddyHeight: CGFloat = 20
 
     var phase: ListeningBuddy.Phase {
         if store.isRecording { return .listening }
