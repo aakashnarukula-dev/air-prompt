@@ -167,12 +167,14 @@ private struct BuddyPose: View, Animatable {
                 breath.translateBy(x: mouth.x, y: mouth.y)
                 breath.rotate(by: .degrees(-tilt))
                 let cycleProgress = cycle / (2 * .pi * 2.6)
-                for offset: Double in still ? [0.64] : [0, 0.5] {
+                let offsets: [Double] = still ? [0.19, 0.49, 0.79] : [0, 1.0 / 3, 2.0 / 3]
+                for offset in offsets {
                     let progress = (cycleProgress + offset).truncatingRemainder(dividingBy: 1)
-                    let halfSize = 2.4 + 3.6 * progress
+                    let halfSize = 3.3 + 2.7 * progress
                     var mark = breath
-                    mark.translateBy(x: 38 * progress, y: -13 * progress - 21 * progress * progress)
-                    mark.opacity = min(1, progress * 8) * (1 - progress * progress)
+                    let drift = 43 * progress + 9 * sin(.pi * progress)
+                    mark.translateBy(x: drift, y: -10 * progress - 28 * progress * progress)
+                    mark.opacity = min(1, progress * 10, (1 - progress) * 8)
 
                     var z = Path()
                     z.move(to: CGPoint(x: -halfSize, y: -halfSize))
