@@ -28,7 +28,7 @@ struct NotchView: View {
     }
 
     var body: some View {
-        let showingRim = phase == .thinking || phase == .celebrating
+        let celebrating = phase == .celebrating
         HStack(spacing: 0) {
             Button {
                 reactions.tap(recording: store.isRecording)
@@ -62,11 +62,11 @@ struct NotchView: View {
             .accessibilityLabel(actionLabel)
             .help(status)
         }
-        .padding(.bottom, showingRim ? layout.rimClearance : 0)
+        .padding(.bottom, celebrating ? layout.rimClearance : 0)
         .background(NotchShape().fill(.black))
         .overlay {
-            if showingRim {
-                NotchRim(success: phase == .celebrating)
+            if celebrating {
+                NotchSuccessGlow()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -84,7 +84,7 @@ private struct NotchWaveformStyle: ButtonStyle {
 }
 
 // The black fill implicitly closes across the screen edge. Leave the
-// stroke open so neither processing nor success draws a top border.
+// stroke open so the success glow stays off the top edge.
 struct NotchShape: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width, h = rect.height
@@ -103,28 +103,16 @@ struct NotchShape: Shape {
     }
 }
 
-private struct NotchRim: View {
-    let success: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
+private struct NotchSuccessGlow: View {
     var body: some View {
-        let outline = NotchShape()
-        ZStack {
-            if success {
-                outline
-                    .stroke(Color.mint.opacity(0.85), style: .init(
-                        lineWidth: NotchLayout.rimWidth, lineCap: .round, lineJoin: .round))
-                    .shadow(color: .mint, radius: 2)
-                    .shadow(color: .mint.opacity(0.65), radius: 5)
-            } else {
-                SnakeBorder(outline: outline, active: true, lineWidth: NotchLayout.rimWidth,
-                            glowRadius: 3, wraps: false)
-            }
-        }
-        .padding(.bottom, NotchLayout.rimWidth / 2)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: success)
-        // Taper the tips and their glow where they meet the screen edge.
-        .mask(LinearGradient(colors: [.clear, .white], startPoint: .top,
-                             endPoint: UnitPoint(x: 0.5, y: 0.14)))
+        NotchShape()
+            .stroke(Color.mint.opacity(0.85), style: .init(
+                lineWidth: NotchLayout.rimWidth, lineCap: .round, lineJoin: .round))
+            .shadow(color: .mint, radius: 2)
+            .shadow(color: .mint.opacity(0.65), radius: 5)
+            .padding(.bottom, NotchLayout.rimWidth / 2)
+            // Taper the tips and their glow where they meet the screen edge.
+            .mask(LinearGradient(colors: [.clear, .white], startPoint: .top,
+                                 endPoint: UnitPoint(x: 0.5, y: 0.14)))
     }
 }
