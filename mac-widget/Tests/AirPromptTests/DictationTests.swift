@@ -107,6 +107,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     #expect(store.lastRawText == "um cleaned" && store.lastText == "Cleaned.")
     #expect(!store.isProcessing && !store.usedRawFallback)
     #expect(store.waveformState == .success && store.waveformState.color == .mint)
+    #expect(notchPhase(store) == .celebrating)
     try await waitUntil { store.waveformState == .idle }
     #expect(notchPhase(store) == .meditating)
 }
@@ -123,6 +124,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     store.sendTranscript(text: "second")
     try await waitUntil { output.pasted.count == 2 }
     #expect(store.usedRawFallback && store.waveformState == .idle)
+    #expect(notchPhase(store) == .meditating)
 }
 
 @Test @MainActor func stalledCleanupPastesRawOnceEvenIfLateResultArrives() async throws {
@@ -217,7 +219,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     store.receiveSpeech("Second part.", taskEnded: true, fatalMessage: nil)
     try await waitUntil { !output.pasted.isEmpty }
     #expect(output.pasted == ["Clean: First part. Second part."])
-    #expect(notchPhase(store) == .meditating)
+    #expect(notchPhase(store) == .celebrating)
 }
 
 @Test @MainActor func silentRecordingLeavesClipboardAlone() async throws {

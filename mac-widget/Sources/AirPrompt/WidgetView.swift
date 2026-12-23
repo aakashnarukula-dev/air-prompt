@@ -51,7 +51,7 @@ private struct CompactWidgetView: View {
                     widgetOutline
                         .stroke(success ? Color.mint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: success ? 2 : 1)
                 )
-                .overlay(SnakeBorder(active: store.isProcessing))
+                .overlay(SnakeBorder(outline: widgetOutline, active: store.isProcessing))
                 .shadow(color: success ? Color.mint.opacity(0.25) : .clear, radius: success ? 5 : 0)
                 .animation(.easeInOut(duration: 0.35), value: success)
         )
@@ -82,7 +82,7 @@ private struct CompactWidgetView: View {
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color(red: 0.45, green: 0.85, blue: 1.0))
+                        .foregroundStyle(Color.mint)
                         .shadow(color: .black.opacity(0.6), radius: 1)
                         .offset(x: 2, y: 1)
                 }
@@ -122,8 +122,11 @@ private struct CompactWidgetView: View {
     }
 }
 
-private struct SnakeBorder: View {
+struct SnakeBorder<Outline: Shape>: View {
+    let outline: Outline
     let active: Bool
+    var lineWidth: CGFloat = 2.2
+    var glowRadius: CGFloat = 6
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let segLen: Double = 0.22
@@ -132,12 +135,12 @@ private struct SnakeBorder: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion)) { context in
-            let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+            let phase = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
             ZStack {
                 segment(from: phase, length: segLen)
             }
             .opacity(active ? 1 : 0)
-            .shadow(color: stroke.opacity(active ? 0.7 : 0), radius: 6)
+            .shadow(color: stroke.opacity(active ? 0.7 : 0), radius: glowRadius)
             .animation(.easeInOut(duration: 0.25), value: active)
         }
     }
@@ -145,17 +148,10 @@ private struct SnakeBorder: View {
     @ViewBuilder
     private func segment(from start: Double, length: Double) -> some View {
         let end = start + length
-        if end <= 1.0 {
-            widgetOutline
-                .trim(from: start, to: end)
-                .stroke(stroke, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-        } else {
-            widgetOutline
-                .trim(from: start, to: 1.0)
-                .stroke(stroke, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-            widgetOutline
-                .trim(from: 0.0, to: end - 1.0)
-                .stroke(stroke, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+        let style = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+        outline.trim(from: start, to: min(end, 1)).stroke(stroke, style: style)
+        if end > 1 {
+            outline.trim(from: 0, to: end - 1).stroke(stroke, style: style)
         }
     }
 }

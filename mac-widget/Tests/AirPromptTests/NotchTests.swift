@@ -10,6 +10,7 @@ import Testing
     #expect(layout.frame.maxX - NotchLayout.wing == 959)
     #expect(layout.frame.maxY == 1112)
     #expect(layout.height == 38)
+    #expect(layout.frame.minY + NotchLayout.rimWidth <= 1074.5)
 }
 
 @Test func notchlessDisplayHasCompactCenteredStrip() {
@@ -19,6 +20,7 @@ import Testing
     #expect(layout.frame.maxY == screen.maxY)
     #expect(layout.frame.width == 2 * NotchLayout.wing)
     #expect(layout.gap == 0)
+    #expect(layout.frame.height == layout.height)
 }
 
 @Test @MainActor func notchStaysNonactivatingAcrossHideAndShow() throws {
@@ -37,4 +39,15 @@ import Testing
     controller.show()
     #expect(panel.isVisible)
     #expect(!panel.isKeyWindow)
+}
+
+@Test func notchBorderWrapsAtCameraAndClosesOnOtherDisplays() throws {
+    for gap: CGFloat in [0, 208] {
+        let width = 2 * NotchLayout.wing + gap
+        let rim = NotchShape(cameraGap: gap).path(in: CGRect(x: 0, y: 0, width: width, height: 38))
+        let start = try #require(rim.trimmedPath(from: 0, to: 0.01).currentPoint)
+        #expect(start.y == 0 && start.x < NotchLayout.wing)
+        #expect(rim.currentPoint == CGPoint(x: NotchLayout.wing + gap, y: 0))
+        #expect(rim.boundingRect == CGRect(x: 0, y: 0, width: width, height: 38))
+    }
 }

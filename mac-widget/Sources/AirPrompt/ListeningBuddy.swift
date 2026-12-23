@@ -4,24 +4,24 @@ import SwiftUI
 /// share the same pose so the glove stays cupped against the ear as it tilts.
 struct ListeningBuddy: View {
     @ObservedObject var meter: WaveformMeter
-    enum Phase { case meditating, listening, thinking }
+    enum Phase { case meditating, listening, thinking, celebrating }
     let phase: Phase
-    let happy: Bool
     let tap: BuddyTap?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let listening = phase == .listening
+        let celebrating = phase == .celebrating && tap == nil
         let paused = (phase == .meditating && tap == nil) || reduceMotion
         let level = listening && !reduceMotion ? CGFloat(meter.levels.bars.max()) : 0
-        TimelineView(.animation(minimumInterval: tap == nil ? 1.0 / 15 : 1.0 / 30, paused: paused)) { tick in
+        TimelineView(.animation(minimumInterval: tap == nil && !celebrating ? 1.0 / 15 : 1.0 / 30, paused: paused)) { tick in
             let time = tick.date.timeIntervalSinceReferenceDate
             let breathing = listening && !reduceMotion ? sin(time * 3.3) : 0
             let blink = !paused && time.truncatingRemainder(dividingBy: 3.7) < 0.13
             let age = tap.map { max(0, ProcessInfo.processInfo.systemUptime - $0.time) } ?? 0
             BuddyPose(lift: listening ? 1 : 0, thought: phase == .thinking ? 1 : 0,
                       cycle: reduceMotion ? 0 : time * 2 * .pi, energy: level, bob: breathing,
-                      blink: blink, happy: happy, mood: tap?.mood, age: reduceMotion ? 0 : age)
+                      blink: blink, cheer: celebrating ? 1 : 0, mood: tap?.mood, age: reduceMotion ? 0 : age)
                 .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.71), value: phase)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
         }
@@ -37,12 +37,18 @@ private struct BuddyPose: View, Animatable {
     var energy: CGFloat
     let bob: CGFloat
     let blink: Bool
-    let happy: Bool
+    var cheer: CGFloat
     let mood: BuddyTap.Mood?
     let age: TimeInterval
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
-        get { .init(.init(lift, thought), energy) }
-        set { lift = newValue.first.first; thought = newValue.first.second; energy = newValue.second }
+    typealias Pair = AnimatablePair<CGFloat, CGFloat>
+    var animatableData: AnimatablePair<Pair, Pair> {
+        get { .init(.init(lift, thought), .init(energy, cheer)) }
+        set {
+            lift = newValue.first.first
+            thought = newValue.first.second
+            energy = newValue.second.first
+            cheer = newValue.second.second
+        }
     }
 
     // The character is 24 pt tall. Allow the sprout and reaction marks to
@@ -83,6 +89,11 @@ private struct BuddyPose: View, Animatable {
                 ctx.rotate(by: .degrees(irritated ? shake * 9 : wave * 9))
                 ctx.translateBy(x: -32, y: -28)
             }
+            // Two little hops during the success glow. With Reduce Motion
+            // the cycle stays at zero, leaving a still hands-up pose.
+            let joy = mood == nil ? min(1, max(0, cheer)) : 0
+            let hop = joy * (1 - cos(cycle * 1.5)) / 2
+            ctx.translateBy(x: 0, y: 3 * joy - 5 * hop)
             // Keep the crossed legs planted as the upper body leans in.
             ctx.fill(oval(32, 40, 11, 11), with: .color(mint))
             ctx.fill(oval(32, 47, 12, 3), with: .color(teal))
@@ -100,11 +111,14 @@ private struct BuddyPose: View, Animatable {
             let handY = 42 - 21 * pose - energy - 7 * thinking - nod
             for side: CGFloat in [-1, 1] {
                 let raised = side > 0 ? pose : 0
-                let palm = side > 0 ? CGPoint(x: handX, y: handY+5*pose) : CGPoint(x: 15, y: 42)
-                let arm = curve(.init(x: 32+side*7, y: 37), .init(x: 32+side*(12+10*raised), y: 46), palm)
+                var palm = side > 0 ? CGPoint(x: handX, y: handY+5*pose) : CGPoint(x: 15, y: 42)
+                palm.x += side * 11 * joy
+                palm.y -= 23 * joy + 5 * hop
+                let elbow = CGPoint(x: 32+side*(12+10*raised+12*joy), y: 46-9*joy)
+                let arm = curve(.init(x: 32+side*7, y: 37), elbow, palm)
                 ctx.stroke(arm, with: .color(mint), style: .init(lineWidth: 6.5, lineCap: .round))
                 if side < 0 || raised + thinking < 0.45 {
-                    ctx.fill(oval(palm.x, palm.y, 5, 3), with: .color(.white))
+                    ctx.fill(oval(palm.x, palm.y, 5, 3+2*joy), with: .color(.white))
                     ctx.stroke(oval(palm.x+side*2.6, palm.y-2.3, 2.2, 2.1),
                                with: .color(.white), style: pen)
                 }
@@ -129,12 +143,32 @@ private struct BuddyPose: View, Animatable {
                 Gradient(colors: mood == .irritated ? [.red, peach, gold] : [lemon, gold]), startPoint: CGPoint(x: 32, y: 10), endPoint: CGPoint(x: 32, y: 37)))
             if let mood {
                 drawReaction(mood, in: &head)
+            } else if joy > 0.5 {
+                // A broad grin and two mint twinkles read even at 24 points.
+                for side: CGFloat in [-1, 1] {
+                    let x = 32 + 7 * side
+                    head.stroke(curve(.init(x: x-4, y: 21), .init(x: x, y: 13), .init(x: x+4, y: 21)),
+                                with: .color(ink), style: .init(lineWidth: 3, lineCap: .round))
+                    head.fill(oval(32+12*side, 26, 3.8, 2.6), with: .color(peach))
+                    var star = ctx
+                    star.translateBy(x: 32+side*20, y: 7)
+                    let radius = 4.5 + side * (hop - 0.5) * 3
+                    star.scaleBy(x: radius, y: radius)
+                    var sparkle = Path()
+                    sparkle.move(to: .init(x: 0, y: -1))
+                    for point in [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: -1, y: 0), CGPoint(x: 0, y: -1)] {
+                        sparkle.addQuadCurve(to: point, control: .zero)
+                    }
+                    star.fill(sparkle, with: .color(.mint))
+                }
+                head.fill(curve(.init(x: 25, y: 25), .init(x: 32, y: 42), .init(x: 39, y: 25)), with: .color(ink))
+                head.fill(oval(32, 31, 3.4, 1.8), with: .color(.pink))
             } else {
                 for side: CGFloat in [-1, 1] {
                     let x = 32 + side * 7 - pose * 1.6
                     head.fill(oval(32+side*12, 26.5, 3.6, 2.2), with: .color(peach))
                     if max(pose, thinking) < 0.15 || blink {
-                        head.stroke(curve(.init(x: x-3.4, y: 20.5), .init(x: x, y: happy ? 15 : 25),
+                        head.stroke(curve(.init(x: x-3.4, y: 20.5), .init(x: x, y: 25),
                                           .init(x: x+3.4, y: 20.5)), with: .color(ink), style: pen)
                     } else {
                         let r = (5.7 + side * 0.45) * min(1, max(pose, thinking) * 1.8)
@@ -151,7 +185,7 @@ private struct BuddyPose: View, Animatable {
                 if pose > 0.5 {
                     head.fill(oval(30, 30, 2.3 + energy, 2.5 + 1.3*energy), with: .color(ink))
                 } else {
-                    head.stroke(curve(.init(x: 28, y: 27.5), .init(x: 32, y: happy ? 34 : 32),
+                    head.stroke(curve(.init(x: 28, y: 27.5), .init(x: 32, y: 32),
                                       .init(x: 36, y: 27.5)), with: .color(ink), style: pen)
                 }
             }
