@@ -30,7 +30,7 @@ struct NotchView: View {
     var body: some View {
         HStack(spacing: 0) {
             ListeningBuddy(meter: store.meter, phase: phase, happy: store.cleanGlow)
-                .frame(width: 42, height: min(36, layout.height - 2))
+                .frame(width: 37, height: min(32, layout.height - 6))
                 .offset(x: 3)
                 .frame(width: NotchLayout.wing, height: layout.height)
 
