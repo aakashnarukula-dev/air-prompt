@@ -22,12 +22,12 @@ struct ChatGPTCleaner {
     enum Failure: Error {
         case unavailable, loginRequired, failed, invalidResponse, timeout
 
-        var message: String {
+        var fallbackReason: String {
             switch self {
-            case .unavailable: return "Install Codex CLI to use ChatGPT."
-            case .loginRequired: return "Run codex login and sign in with ChatGPT."
-            case .timeout: return "ChatGPT timed out. Raw text copied."
-            case .failed, .invalidResponse: return "ChatGPT unavailable. Raw text copied."
+            case .unavailable: return "Using original text. Install Codex CLI for cleanup."
+            case .loginRequired: return "Using original text. Sign in with ChatGPT in Codex."
+            case .timeout: return "Using original text. ChatGPT took too long."
+            case .failed, .invalidResponse: return "Using original text. ChatGPT cleanup failed."
             }
         }
     }
@@ -39,7 +39,7 @@ struct ChatGPTCleaner {
     }
 
     var executable: URL? = installedCLI
-    var timeout: TimeInterval = 30
+    var timeout: TimeInterval = 8
 
     func clean(_ transcript: String) async throws -> String {
         guard let executable else { throw Failure.unavailable }
@@ -89,9 +89,16 @@ struct ChatGPTCleaner {
         // login status goes to stderr. Discard exec diagnostics, which echo the transcript.
         child.standardError = input == nil ? stdout : FileHandle.nullDevice
         try child.run()
-        let deadline = DispatchWorkItem {
-            if child.isRunning { child.terminate() }
+        let stop: @Sendable () -> Void = {
+            guard child.isRunning else { return }
+            child.terminate()
+            // Codex can spend time finishing its own shutdown. Reap only
+            // this invocation if it ignores the graceful termination.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.75) {
+                if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+            }
         }
+        let deadline = DispatchWorkItem(block: stop)
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: deadline)
         defer { deadline.cancel() }
         return try await withTaskCancellationHandler {
@@ -110,13 +117,13 @@ struct ChatGPTCleaner {
                         }
                         continuation.resume(returning: data)
                     } catch {
-                        if child.isRunning { child.terminate() }
+                        stop()
                         continuation.resume(throwing: error)
                     }
                 }
             }
         } onCancel: {
-            if child.isRunning { child.terminate() }
+            stop()
         }
     }
 }

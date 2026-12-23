@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
+import os
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -16,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let store {
             if let notice = store.cleanupNotice {
                 menu.addItem(withTitle: notice, action: nil, keyEquivalent: "")
+            }
+            if let fallback = store.fallbackReason {
+                menu.addItem(withTitle: fallback, action: nil, keyEquivalent: "")
             }
             let title = store.useChatGPT ? "Mac dictation · ChatGPT (GPT-6.2 Sol, low effort)" : "Mac dictation · Gemini backend"
             menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
@@ -66,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // lands in the field the user was using.
         NSApp.setActivationPolicy(.accessory)
         setupStatusItem()
+        let trusted = AccessibilityService.shared.isTrusted()
+        Logger(subsystem: "com.airprompt.widget", category: "paste").notice("Auto-paste permission: \(trusted, privacy: .public)")
         // Only the configured repo launcher supports the optional phone demo.
         DemoControl.startDemoIfNeeded()
     }

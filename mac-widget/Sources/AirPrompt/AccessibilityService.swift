@@ -2,7 +2,7 @@ import ApplicationServices
 import AppKit
 
 @MainActor
-final class AccessibilityService {
+final class AccessibilityService: TranscriptOutput {
     static let shared = AccessibilityService()
 
     private let directTextRoles: Set<String> = [
@@ -32,16 +32,35 @@ final class AccessibilityService {
         board.setString(text, forType: .string)
     }
 
-    func paste() -> Bool {
-        guard AXIsProcessTrusted() else { return false }
-        let source = CGEventSource(stateID: .combinedSessionState)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true)
-        down?.flags = .maskCommand
-        let up = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
-        up?.flags = .maskCommand
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
-        return true
+    var revision: Int { NSPasteboard.general.changeCount }
+
+    func deliver(to app: NSRunningApplication?, revision expected: Int) async -> PasteResult {
+        guard revision == expected, !Task.isCancelled else { return .changed }
+        guard isTrusted() else {
+            requestIfNeeded()
+            return .permissionRequired
+        }
+        guard let app, !app.isTerminated else { return .failed }
+        // Clicking the floating control can briefly make Air Prompt frontmost.
+        // Restore the editor only in that case. Never steal focus from another app.
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            app.activate(options: [.activateAllWindows])
+        }
+        for _ in 0..<12 {
+            if app.isActive { break }
+            try? await Task.sleep(for: .milliseconds(25))
+            if Task.isCancelled { return .changed }
+        }
+        guard app.isActive, revision == expected, !Task.isCancelled else { return .changed }
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
+        else { return .failed }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return .sent
     }
 
     func focusedTextInput() -> Bool {

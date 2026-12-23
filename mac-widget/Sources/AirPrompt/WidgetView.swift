@@ -65,6 +65,7 @@ private struct CompactWidgetView: View {
         // only registers taps on the thin opaque bars, so clicks kept missing.
         Button { store.toggleRecording() } label: {
             WaveformIcon(
+                meter: store.meter,
                 active: store.isRecording,
                 color: store.isRecording ? .red : (store.cleanupNotice == nil ? .white : .orange)
             )
@@ -73,7 +74,7 @@ private struct CompactWidgetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(store.isRecording ? "Stop recording" : (store.cleanupNotice ?? "Start recording"))
+        .help(store.isRecording ? "Stop recording" : (store.cleanupNotice ?? store.fallbackReason ?? "Start recording"))
 
         // Copy the AI-CLEANED text — clipboard with a "sparkles" (AI) badge
         // overlapping its top-right corner, so it reads as the AI copy vs the
@@ -164,36 +165,23 @@ private struct SnakeBorder: View {
 }
 
 private struct WaveformIcon: View {
+    @ObservedObject var meter: WaveformMeter
     let active: Bool
-    // Bar color — white at rest, red while recording (the waveform doubles as the
-    // mic/record toggle now that the separate mic icon is gone).
-    var color: Color = .white
-
-    // Heights mimic SF Symbol `waveform` silhouette: tallest in middle, tapering out.
+    let color: Color
     private let restingHeights: [CGFloat] = [5, 14, 22, 12, 22, 12, 5]
-    private let barWidth: CGFloat = 2
-    private let spacing: CGFloat = 2.5
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { context in
-            let phase = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: spacing) {
-                ForEach(0..<restingHeights.count, id: \.self) { i in
-                    Capsule(style: .continuous)
-                        .fill(color)
-                        .frame(width: barWidth, height: barHeight(index: i, phase: phase))
-                }
+        let bars = meter.levels.bars
+        HStack(alignment: .center, spacing: 2.5) {
+            ForEach(0..<7, id: \.self) { i in
+                Capsule(style: .continuous)
+                    .fill(color)
+                    .frame(width: 2, height: active ? 3 + 27 * CGFloat(bars[i]) : restingHeights[i])
             }
-            .frame(width: 32, height: 32)
-            .padding(.leading, 2)
-            .animation(.easeInOut(duration: 0.2), value: color)
         }
-    }
-
-    private func barHeight(index: Int, phase: TimeInterval) -> CGFloat {
-        let rest = restingHeights[index]
-        guard active else { return rest }
-        let wave = sin(phase * 8 + Double(index) * 1.1)
-        return max(4, rest + CGFloat(wave) * 8)
+        .frame(width: 32, height: 32)
+        .padding(.leading, 2)
+        .animation(.easeOut(duration: 0.09), value: bars)
+        .animation(.easeInOut(duration: 0.2), value: color)
     }
 }

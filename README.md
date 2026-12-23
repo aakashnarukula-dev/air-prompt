@@ -39,9 +39,11 @@ the Codex app's Resources directory.
 3. Allow Accessibility for auto-paste. The waveform menu has an **Enable Auto-Paste**
    command when permission is missing. The sparkle button pastes cleaned text and
    the plain clipboard pastes raw text.
-4. If cleanup fails, the raw transcript stays on the clipboard. Hover over an orange
-   waveform for details. Air Prompt never falls back to a paid API key. If you change
-   apps or copy something during cleanup, use the sparkle button to paste the result.
+4. While recording, the red bars follow microphone volume and flatten during pauses.
+   If ChatGPT fails or takes more than eight seconds, the widget pastes the original
+   transcript once. A late result cannot paste a second copy. If you change apps or
+   copy something while waiting, choose the appropriate clipboard button to paste.
+   Hover over the waveform for details. Air Prompt never falls back to a paid API key.
 5. The red close button hides the widget. Left-click the menu-bar waveform to reopen.
    Right-click it to choose the cleanup provider, opt into login startup or quit.
 

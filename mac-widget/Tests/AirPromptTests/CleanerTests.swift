@@ -49,6 +49,7 @@ private func fakeCLI(_ body: String) throws -> URL {
     let cli = try fakeCLI("""
     if [ "$1" = login ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi
     cat >/dev/null
+    trap '' TERM
     exec sleep 10
     """)
     defer { try? FileManager.default.removeItem(at: cli) }

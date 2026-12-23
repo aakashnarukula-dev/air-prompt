@@ -15,10 +15,27 @@ final class WidgetStore: ObservableObject {
     private var liveText = defaultPrompt
     @Published var lastText = ""        // Cleaned text
     @Published var lastRawText = ""     // raw transcription (pre-cleanup)
-    @Published var isRecording = false
+    @Published var isRecording = false {
+        didSet { meter.update(.quiet) }
+    }
     @Published var cleanGlow = false
     @Published var isProcessing = false
     private var cleanupTask: Task<Void, Never>?
+    private var cleanupDeadline: Task<Void, Never>?
+    private var pasteTask: Task<Void, Never>?
+    private let output: TranscriptOutput
+    private let cleanupLimit: Duration
+    private let clean: @Sendable (String) async throws -> String
+    @Published private(set) var fallbackReason: String?
+    var usedRawFallback: Bool { fallbackReason != nil }
+
+    init(output: TranscriptOutput? = nil, cleanupLimit: Duration = .seconds(8),
+         clean: @escaping @Sendable (String) async throws -> String = { try await ChatGPTCleaner().clean($0) }) {
+        self.output = output ?? AccessibilityService.shared
+        self.cleanupLimit = cleanupLimit
+        self.clean = clean
+    }
+
     @Published private(set) var cleanupNotice: String?
     var useChatGPT: Bool {
         get { !UserDefaults.standard.bool(forKey: "useServerCleanup") }
@@ -64,6 +81,7 @@ final class WidgetStore: ObservableObject {
     private var reconnectDelay = ReconnectDelay()
     private(set) var backendReady = false
     private var speechRecognizer: SFSpeechRecognizer?
+    let meter = WaveformMeter()
     private let audioTap = AudioTap()
     private var recognitionGeneration = 0
     private var recognitionTask: SFSpeechRecognitionTask?
@@ -77,7 +95,8 @@ final class WidgetStore: ObservableObject {
     // Accumulated finalized segments during a single recording session. Apple's
     // SFSpeechRecognizer auto-finalizes on silence and resets its transcript;
     // we stitch segments together so pauses don't wipe earlier text.
-    private var committedText: String = ""
+    private var dictation = Dictation()
+    private var speechDeadline: Task<Void, Never>?
     private var userStoppedRecording: Bool = false
     // True while the async permission chain in startRecording is in flight but
     // beginRecognition has not yet set isRecording. Dedupes overlapping presses
@@ -258,12 +277,28 @@ final class WidgetStore: ObservableObject {
         pasteText(lastRawText)
     }
 
-    private func pasteText(_ text: String) {
+    private func pasteText(_ text: String, alreadyCopied: Bool = false) {
         guard !text.isEmpty else { return }
-        AccessibilityService.shared.copy(text)
-        let ok = attemptPaste()
-        state = ok ? "ready" : "clipboard"
-        cleanupNotice = ok ? nil : "Text copied. Allow Accessibility for automatic paste."
+        pasteTask?.cancel()
+        if !alreadyCopied { output.copy(text) }
+        let revision = output.revision
+        let target = previousApp
+        pasteTask = Task { [weak self, output] in
+            guard !Task.isCancelled else { return }
+            let result = await output.deliver(to: target, revision: revision)
+            guard let self, !Task.isCancelled else { return }
+            self.state = result == .sent ? "ready" : "clipboard"
+            switch result {
+            case .sent:
+                self.cleanupNotice = nil
+            case .permissionRequired:
+                self.cleanupNotice = "Text copied. Allow Air Prompt in Privacy & Security → Accessibility for auto-paste."
+            case .changed:
+                self.cleanupNotice = "Focus or clipboard changed. Choose a clipboard button to paste."
+            case .failed:
+                self.cleanupNotice = "Text copied. Press ⌘V to paste."
+            }
+        }
     }
 
     func stopDemo() {
@@ -304,7 +339,10 @@ final class WidgetStore: ObservableObject {
             Self.log("startRecording dedup: isRecording=\(isRecording) startingRecording=\(startingRecording)")
             return
         }
+        cancelLocalCleanup()
+        pasteTask?.cancel()
         cleanupNotice = nil
+        fallbackReason = nil
         Self.log("startRecording called")
         // Capture the frontmost non-widget app so we can restore focus before paste.
         if let front = NSWorkspace.shared.frontmostApplication,
@@ -425,14 +463,14 @@ final class WidgetStore: ObservableObject {
         guard let recognizer else {
             Self.log("recognizer nil for locale \(Locale.current.identifier)")
             state = "error"
-            liveText = "Speech recognizer unavailable for your locale."
+            cleanupNotice = "Speech recognizer unavailable for your locale."
             return
         }
         Self.log("recognizer locale=\(recognizer.locale.identifier) available=\(recognizer.isAvailable) onDevice=\(recognizer.supportsOnDeviceRecognition)")
         guard recognizer.isAvailable else {
             Self.log("recognizer unavailable — dictation likely disabled")
             state = "error"
-            liveText = "Enable Dictation in System Settings > Keyboard, then try again."
+            cleanupNotice = "Enable Dictation in System Settings > Keyboard, then try again."
             return
         }
         self.speechRecognizer = recognizer
@@ -461,13 +499,16 @@ final class WidgetStore: ObservableObject {
         // Guard: installTap crashes on invalid format (sample rate 0 or 0 channels).
         guard format.sampleRate > 0, format.channelCount > 0 else {
             state = "error"
-            liveText = "No microphone input available."
+            cleanupNotice = "No microphone input available."
             return
         }
         inputNode.removeTap(onBus: 0)
         audioTap.start(request)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [audioTap] buffer, _ in
+        let meter = self.meter
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [audioTap, weak meter] buffer, _ in
             audioTap.append(buffer)
+            let levels = WaveformLevels(buffer)
+            DispatchQueue.main.async { [weak meter] in meter?.update(levels) }
         }
 
         audioEngine.prepare()
@@ -475,7 +516,7 @@ final class WidgetStore: ObservableObject {
             try audioEngine.start()
         } catch {
             state = "error"
-            liveText = "Mic error: \(error.localizedDescription)"
+            cleanupNotice = "Mic error: \(error.localizedDescription)"
             inputNode.removeTap(onBus: 0)
             audioTap.finish()
             return
@@ -495,7 +536,7 @@ final class WidgetStore: ObservableObject {
 
         isRecording = true
         userStoppedRecording = false
-        committedText = ""
+        dictation = Dictation()
         state = "receiving"
         liveText = "Listening…"
 
@@ -540,7 +581,7 @@ final class WidgetStore: ObservableObject {
         if recoveryAttempts >= 3 {
             Self.log("WATCHDOG: \(recoveryAttempts) recoveries exhausted (\(reason)) — aborting")
             recoveryAttempts = 0
-            liveText = "Mic unresponsive. Toggle the mic again or restart the app."
+            cleanupNotice = "Mic unresponsive. Toggle the mic again or restart the app."
             state = "error"
             finalizeRecording()
             return
@@ -588,7 +629,7 @@ final class WidgetStore: ObservableObject {
             // the moment the user pauses. Treating those as fatal (the old
             // behavior) tore the whole session down on the first pause: the audio
             // engine stopped, the waveform froze,
-            // and only the pre-pause segment in committedText survived.
+            // and only the pre-pause segment survived.
             // Recoverable errors must restart the task, not finalize.
             let fatalMessage: String? = {
                 guard let e = nsError else { return nil }
@@ -611,36 +652,13 @@ final class WidgetStore: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.recognitionGeneration == generation else { return }
-                    if let fatalMessage = fatalMessage {
-                        self.liveText = fatalMessage
-                        self.finalizeRecording()
-                        return
-                    }
-                    let segment = text ?? ""
-                    if !segment.isEmpty {
-                        self.liveText = self.committedText.isEmpty ? segment : self.committedText + " " + segment
-                    }
-                    if taskEnded {
-                        if !segment.isEmpty {
-                            self.committedText = self.committedText.isEmpty ? segment : self.committedText + " " + segment
-                            self.liveText = self.committedText
-                        }
-                        if self.userStoppedRecording {
-                            let full = self.committedText
-                            if !full.isEmpty {
-                                // Only send + hold the RAW transcript. lastText stays
-                                // empty until the `final` (AI-cleaned) arrives or the
-                                // fallback path fills it from lastRawText — so the
-                                // AI-copy button doesn't light up mid-cleaning.
-                                self.sendTranscript(text: full)
-                            }
-                            self.finalizeRecording()
-                        } else if self.isRecording {
-                            // Recoverable end (silence gap) while still recording:
-                            // keep the engine + tap + committedText, swap in a fresh
-                            // recognition task so the user can keep talking.
-                            self.restartRecognitionTask()
-                        }
+                    self.dictation.update(text)
+                    guard taskEnded else { return }
+                    self.dictation.commit()
+                    if self.userStoppedRecording || fatalMessage != nil {
+                        self.completeDictation(error: fatalMessage)
+                    } else if self.isRecording {
+                        self.restartRecognitionTask()
                     }
                 }
             }
@@ -669,10 +687,29 @@ final class WidgetStore: ObservableObject {
         audioEngine.stop()
         audioTap.finish()
         isRecording = false
-        // Recognition task will fire final result, then finalizeRecording.
+        // Some locales never issue a final result after endAudio(). Accept
+        // the latest partial rather than losing the recording indefinitely.
+        let generation = recognitionGeneration
+        speechDeadline = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            guard let self, self.recognitionGeneration == generation, self.userStoppedRecording else { return }
+            self.completeDictation(error: nil)
+        }
+    }
+
+    private func completeDictation(error: String?) {
+        let text = dictation.text
+        finalizeRecording()
+        if text.isEmpty {
+            cleanupNotice = error ?? "No speech detected. Check the selected input device."
+        } else {
+            sendTranscript(text: text)
+        }
     }
 
     private func finalizeRecording() {
+        speechDeadline?.cancel()
+        speechDeadline = nil
         if audioEngine.isRunning {
             audioEngine.stop()
         }
@@ -722,6 +759,8 @@ final class WidgetStore: ObservableObject {
     }
 
     func cancelLocalCleanup() {
+        cleanupDeadline?.cancel()
+        cleanupDeadline = nil
         guard let cleanupTask else { return }
         cleanupTask.cancel()
         self.cleanupTask = nil
@@ -733,38 +772,52 @@ final class WidgetStore: ObservableObject {
         processingWatchdog?.invalidate()
         isProcessing = true
         let target = previousApp?.processIdentifier
-        let clipboard = NSPasteboard.general.changeCount
-        cleanupTask = Task { [weak self] in
-            do {
-                let result = try await ChatGPTCleaner().clean(transcript)
-                guard let self, !Task.isCancelled else { return }
-                self.cleanupTask = nil
-                self.endProcessing()
-                self.lastText = result
-                self.triggerCleanGlow()
-                // A user may switch tasks or copy something during a slow cleanup.
-                // Keep the result on the AI button without disturbing their new work.
-                guard NSPasteboard.general.changeCount == clipboard,
-                      target == self.previousApp?.processIdentifier else {
-                    self.cleanupNotice = "Cleaned text ready on the sparkle button."
-                    return
-                }
-                self.pasteText(result)
-            } catch {
-                guard let self, !Task.isCancelled else { return }
-                self.cleanupTask = nil
-                self.endProcessing()
-                self.cleanupNotice = ((error as? ChatGPTCleaner.Failure) ?? .failed).message
+        let clipboard = output.revision
+        let finish: @MainActor (String?, ChatGPTCleaner.Failure?) -> Void = { [weak self] result, error in
+            guard let self, self.cleanupTask != nil else { return }
+            self.cancelLocalCleanup()
+            let cleaned = result?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.lastText = cleaned
+            self.fallbackReason = cleaned.isEmpty ? (error ?? .invalidResponse).fallbackReason : nil
+            // Do not paste into a different app, or overwrite something copied
+            // while waiting. Both buttons keep their original meanings.
+            guard self.output.revision == clipboard, target == self.previousApp?.processIdentifier else {
+                self.cleanupNotice = cleaned.isEmpty ? "Raw text ready on the plain clipboard." : "Cleaned text ready on the sparkle button."
+                return
             }
+            if cleaned.isEmpty {
+                self.pasteText(transcript, alreadyCopied: true)
+            } else {
+                self.triggerCleanGlow()
+                self.pasteText(cleaned)
+            }
+        }
+        // Race the whole operation (including login and subprocess shutdown)
+        // against a UI deadline. Only one result may claim this dictation.
+        cleanupTask = Task { [clean] in
+            do {
+                let result = try await clean(transcript)
+                guard !Task.isCancelled else { return }
+                finish(result, nil)
+            } catch {
+                guard !Task.isCancelled else { return }
+                finish(nil, error as? ChatGPTCleaner.Failure ?? .failed)
+            }
+        }
+        cleanupDeadline = Task { [cleanupLimit] in
+            do { try await Task.sleep(for: cleanupLimit) } catch { return }
+            guard !Task.isCancelled else { return }
+            finish(nil, .timeout)
         }
     }
 
-    private func sendTranscript(text: String) {
+    func sendTranscript(text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         // Always copy raw transcript to clipboard immediately, before any network
         // work — if the cleanup round-trip fails the user still has their text.
-        AccessibilityService.shared.copy(trimmed)
+        output.copy(trimmed)
+        fallbackReason = nil
         // Hold ONLY the raw transcript here (raw-copy button + fallback source).
         // lastText is left empty on purpose — it stays cleared until the AI-cleaned
         // `final` arrives (or a fallback fills it from lastRawText), so the AI-copy
@@ -897,8 +950,7 @@ final class WidgetStore: ObservableObject {
             } else {
                 self.liveText = value
                 self.lastText = value
-                AccessibilityService.shared.copy(value)
-                self.state = attemptPaste() ? "ready" : "clipboard"
+                self.pasteText(value)
                 self.triggerCleanGlow()
             }
             if let deliveryId = json["deliveryId"] as? String {
@@ -914,24 +966,4 @@ final class WidgetStore: ObservableObject {
               let text = String(data: data, encoding: .utf8) else { return }
         socket?.send(.string(text)) { _ in }
     }
-
-    private func attemptPaste() -> Bool {
-        let trusted = AccessibilityService.shared.isTrusted()
-        Self.log("attemptPaste: AXtrusted=\(trusted), previousApp=\(previousApp?.bundleIdentifier ?? "nil")")
-        if !trusted {
-            _ = AccessibilityService.shared.requestIfNeeded()
-            return false
-        }
-        // Bring user's previous app back to front so Cmd+V lands there.
-        // Empty-options activate() is a no-op on macOS 14+; .activateAllWindows
-        // is the cooperative-activation replacement that actually steals focus.
-        if let app = previousApp {
-            app.activate(options: [.activateAllWindows])
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            _ = AccessibilityService.shared.paste()
-        }
-        return true
-    }
-
 }
