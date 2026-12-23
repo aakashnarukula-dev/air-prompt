@@ -108,6 +108,9 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     #expect(!store.isProcessing && !store.usedRawFallback)
     #expect(store.waveformState == .success && store.waveformState.color == .mint)
     #expect(notchPhase(store) == .celebrating)
+    #expect(store.displayedWaveformState == .success)
+    try await waitUntil { store.displayedWaveformState == .idle }
+    #expect(notchPhase(store) == .celebrating)
     try await waitUntil { store.waveformState == .idle }
     #expect(notchPhase(store) == .meditating)
 }

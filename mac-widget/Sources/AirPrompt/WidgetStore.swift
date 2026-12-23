@@ -38,7 +38,8 @@ final class WidgetStore: ObservableObject {
         if micSoundsEnabled { playMicCue(active ? .start : .stop) }
     }
 
-    @Published var cleanGlow = false
+    @Published private(set) var celebratingCleanup = false
+    @Published private(set) var successFlashActive = false
     private var glowTask: Task<Void, Never>?
     @Published var isProcessing = false
     private var cleanupTask: Task<Void, Never>?
@@ -339,15 +340,25 @@ final class WidgetStore: ObservableObject {
     private func resetCleanGlow() {
         glowTask?.cancel()
         glowTask = nil
-        if cleanGlow { cleanGlow = false }
+        if successFlashActive { successFlashActive = false }
+        if celebratingCleanup { celebratingCleanup = false }
     }
 
     private func triggerCleanGlow() {
         resetCleanGlow()
-        cleanGlow = true
+        celebratingCleanup = true
+        successFlashActive = true
+        let start = ContinuousClock.now
         glowTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
-            self?.cleanGlow = false
+            do {
+                // Leave 220 ms for the border and waveform to fade.
+                try await Task.sleep(until: start + .milliseconds(380))
+                self?.successFlashActive = false
+                try await Task.sleep(until: start + .milliseconds(1400))
+                self?.celebratingCleanup = false
+            } catch {
+                // Starting another dictation cancels the prior celebration.
+            }
         }
     }
 

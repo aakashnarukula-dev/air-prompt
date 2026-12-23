@@ -4,7 +4,6 @@ struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
     @StateObject private var reactions = BuddyReactions()
-    private var fadingGlow = State(initialValue: false)
     private static let waveformScale: CGFloat = 0.74
     private static let buddyHeight: CGFloat = 24
 
@@ -30,7 +29,6 @@ struct NotchView: View {
 
     var body: some View {
         let celebrating = phase == .celebrating
-        let fading = celebrating && fadingGlow.wrappedValue
         HStack(spacing: 0) {
             Button {
                 reactions.tap(recording: store.isRecording)
@@ -53,7 +51,7 @@ struct NotchView: View {
             Color.clear.frame(width: layout.gap, height: layout.height)
 
             Button { store.toggleRecording() } label: {
-                WaveformIcon(meter: store.meter, state: fading ? .idle : store.waveformState)
+                WaveformIcon(meter: store.meter, state: store.displayedWaveformState)
                     .scaleEffect(Self.waveformScale)
                     .offset(x: -3)
                     .frame(width: NotchLayout.wing, height: layout.height)
@@ -69,22 +67,14 @@ struct NotchView: View {
         .overlay {
             if celebrating {
                 NotchSuccessGlow()
-                    .opacity(fading ? 0 : 1)
-                    .animation(.easeOut(duration: 0.22), value: fading)
+                    .opacity(store.successFlashActive ? 1 : 0)
+                    .animation(.easeOut(duration: 0.22), value: store.successFlashActive)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
         .frame(height: layout.frame.height, alignment: .top)
         .ignoresSafeArea()
-        // Fade the notch highlights together, independently of the longer
-        // character celebration and floating widget. A new phase cancels this.
-        .task(id: celebrating) {
-            fadingGlow.wrappedValue = false
-            guard celebrating else { return }
-            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
-            fadingGlow.wrappedValue = true
-        }
     }
 }
 

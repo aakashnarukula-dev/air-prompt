@@ -38,7 +38,7 @@ private struct CompactWidgetView: View {
     let drag: WidgetDrag
 
     var body: some View {
-        let success = store.waveformState == .success
+        let success = store.displayedWaveformState == .success
         HStack(spacing: 9) {
             signedInContent
         }
@@ -49,11 +49,11 @@ private struct CompactWidgetView: View {
                 .fill(.ultraThinMaterial)
                 .overlay(
                     widgetOutline
-                        .stroke(success ? Color.mint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: success ? 2 : 1)
+                        .stroke(success ? Color.mint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
                 )
                 .overlay(SnakeBorder(active: store.isProcessing))
-                .shadow(color: success ? Color.mint.opacity(0.25) : .clear, radius: success ? 5 : 0)
-                .animation(.easeInOut(duration: 0.35), value: success)
+                .shadow(color: success ? Color.mint.opacity(0.25) : .clear, radius: success ? 1.5 : 0)
+                .animation(success ? nil : .easeOut(duration: 0.22), value: success)
         )
     }
 
@@ -63,7 +63,7 @@ private struct CompactWidgetView: View {
         // slightly wider frame makes the WHOLE area clickable — otherwise SwiftUI
         // only registers taps on the thin opaque bars, so clicks kept missing.
         Button { drag.click { store.toggleRecording() } } label: {
-            WaveformIcon(meter: store.meter, state: store.waveformState)
+            WaveformIcon(meter: store.meter, state: store.displayedWaveformState)
                 .scaleEffect(0.8)   // slightly smaller so it matches the copy icons
                 .frame(width: 38, height: 34)
                 .contentShape(Rectangle())
@@ -171,7 +171,12 @@ extension WidgetStore {
         if isRecording { return .recording }
         if isFinalizingSpeech || isProcessing { return .processing }
         if cleanupNotice != nil { return .warning }
-        return cleanGlow ? .success : .idle
+        return celebratingCleanup ? .success : .idle
+    }
+
+    var displayedWaveformState: WaveformState {
+        let state = waveformState
+        return state == .success && !successFlashActive ? .idle : state
     }
 }
 
