@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import SwiftUI
 import Testing
 @testable import AirPrompt
 
@@ -78,9 +79,11 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     let store = WidgetStore(output: TestOutput())
     #expect(notchPhase(store) == .meditating)
     store.isRecording = true
+    #expect(store.waveformState == .recording && store.waveformState.color == .mint)
     #expect(notchPhase(store) == .listening)
     store.stopRecording()
     #expect(!store.isProcessing && store.isFinalizingSpeech)
+    #expect(store.waveformState == .processing)
     #expect(notchPhase(store) == .thinking)
 }
 
@@ -97,12 +100,29 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     let store = WidgetStore(output: output) { _ in "Cleaned." }
     store.sendTranscript(text: "um cleaned")
     #expect(notchPhase(store) == .thinking)
+    #expect(store.waveformState == .processing && store.waveformState.color == .mint)
     #expect(output.clipboard == "um cleaned")
     try await waitUntil { !output.pasted.isEmpty }
     #expect(output.pasted == ["Cleaned."])
     #expect(store.lastRawText == "um cleaned" && store.lastText == "Cleaned.")
     #expect(!store.isProcessing && !store.usedRawFallback)
+    #expect(store.waveformState == .success && store.waveformState.color == .mint)
+    try await waitUntil { store.waveformState == .idle }
     #expect(notchPhase(store) == .meditating)
+}
+
+@Test @MainActor func fallbackDoesNotRepeatThePreviousSuccessGlow() async throws {
+    let output = TestOutput()
+    let store = WidgetStore(output: output) { text in
+        if text == "second" { throw ChatGPTCleaner.Failure.failed }
+        return "First."
+    }
+    store.sendTranscript(text: "first")
+    try await waitUntil { output.pasted.count == 1 }
+    #expect(store.waveformState == .success)
+    store.sendTranscript(text: "second")
+    try await waitUntil { output.pasted.count == 2 }
+    #expect(store.usedRawFallback && store.waveformState == .idle)
 }
 
 @Test @MainActor func stalledCleanupPastesRawOnceEvenIfLateResultArrives() async throws {
@@ -136,6 +156,7 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     try await waitUntil { store.cleanupNotice != nil }
     #expect(output.pasted == ["raw"] && output.clipboard == "another")
     #expect(store.cleanupNotice?.contains("Accessibility") == true)
+    #expect(store.waveformState == .warning)
 }
 
 @Test @MainActor func userCopyAndManualRawPastePreemptCleanup() async throws {

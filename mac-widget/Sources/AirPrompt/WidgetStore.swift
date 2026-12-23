@@ -39,6 +39,7 @@ final class WidgetStore: ObservableObject {
     }
 
     @Published var cleanGlow = false
+    private var glowTask: Task<Void, Never>?
     @Published var isProcessing = false
     private var cleanupTask: Task<Void, Never>?
     private var cleanupDeadline: Task<Void, Never>?
@@ -335,9 +336,17 @@ final class WidgetStore: ObservableObject {
         DemoControl.closeMainWindow()
     }
 
+    private func resetCleanGlow() {
+        glowTask?.cancel()
+        glowTask = nil
+        if cleanGlow { cleanGlow = false }
+    }
+
     private func triggerCleanGlow() {
+        resetCleanGlow()
         cleanGlow = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+        glowTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
             self?.cleanGlow = false
         }
     }
@@ -366,6 +375,7 @@ final class WidgetStore: ObservableObject {
             Self.log("startRecording dedup: isRecording=\(isRecording) startingRecording=\(startingRecording)")
             return
         }
+        resetCleanGlow()
         cancelLocalCleanup()
         pasteTask?.cancel()
         cleanupNotice = nil
@@ -810,6 +820,7 @@ final class WidgetStore: ObservableObject {
     }
 
     private func beginProcessing() {
+        resetCleanGlow()
         isProcessing = true
         processingWatchdog?.invalidate()
         processingWatchdog = Timer.scheduledTimer(withTimeInterval: Self.processingTimeout, repeats: false) { [weak self] _ in
@@ -897,6 +908,7 @@ final class WidgetStore: ObservableObject {
         guard !trimmed.isEmpty else { return }
         // Always copy raw transcript to clipboard immediately, before any network
         // work — if the cleanup round-trip fails the user still has their text.
+        resetCleanGlow()
         output.copy(trimmed)
         fallbackReason = nil
         // Hold ONLY the raw transcript here (raw-copy button + fallback source).
@@ -1032,7 +1044,11 @@ final class WidgetStore: ObservableObject {
                 self.liveText = value
                 self.lastText = value
                 self.pasteText(value)
-                self.triggerCleanGlow()
+                if rawValue.isEmpty || json["fallback"] as? Bool == true {
+                    self.resetCleanGlow()
+                } else {
+                    self.triggerCleanGlow()
+                }
             }
             if let deliveryId = json["deliveryId"] as? String {
                 self.send(["type": "ack", "protocolVersion": "2", "deliveryId": deliveryId])

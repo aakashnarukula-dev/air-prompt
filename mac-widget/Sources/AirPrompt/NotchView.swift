@@ -8,16 +8,11 @@ struct NotchView: View {
     private static let buddyHeight: CGFloat = 24
 
     var phase: ListeningBuddy.Phase {
-        if store.isRecording { return .listening }
-        if store.isFinalizingSpeech || store.isProcessing { return .thinking }
-        return .meditating
-    }
-
-    private var waveformColor: Color {
-        if store.isRecording { return .red }
-        if phase == .thinking { return .cyan }
-        if store.cleanupNotice != nil { return .orange }
-        return store.cleanGlow ? .mint : .white
+        switch store.waveformState {
+        case .recording: return .listening
+        case .processing: return .thinking
+        case .idle, .warning, .success: return .meditating
+        }
     }
 
     private var actionLabel: String {
@@ -51,19 +46,26 @@ struct NotchView: View {
             Color.clear.frame(width: layout.gap, height: layout.height)
 
             Button { store.toggleRecording() } label: {
-                WaveformIcon(meter: store.meter, active: store.isRecording, color: waveformColor)
+                WaveformIcon(meter: store.meter, state: store.waveformState)
                     .scaleEffect(Self.waveformScale)
                     .offset(x: -3)
                     .frame(width: NotchLayout.wing, height: layout.height)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NotchWaveformStyle())
             .disabled(phase == .thinking)
             .accessibilityLabel(actionLabel)
             .help(status)
         }
         .background(NotchShape().fill(.black))
         .ignoresSafeArea()
+    }
+}
+
+// Keep the processing indicator legible while the button is disabled.
+private struct NotchWaveformStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

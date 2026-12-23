@@ -74,7 +74,10 @@ in Notch Mode and turn off **Character Sounds**.
    macOS versions). Enable **Air Prompt** manually. The next paste checks again.
    Use **Enable Auto-Paste…** in the waveform menu to reopen the pane while running.
    The sparkle button pastes cleaned text and the plain clipboard pastes raw text.
-4. While recording, the red bars follow microphone volume and flatten during pauses.
+4. While recording, the mint green bars follow microphone volume and flatten during pauses.
+   During processing, a mint green ripple travels across the bars (steady with Reduce Motion).
+   The floating widget also shows a rotating mint border. A brief mint glow on the
+   waveform confirms successful cleanup in both layouts.
    After 30 seconds without new speech, Air Prompt stops the Mac microphone,
    cleans the transcript and pastes it. New words restart the countdown. If
    sound is present at the deadline, speech recognition gets one extra second.

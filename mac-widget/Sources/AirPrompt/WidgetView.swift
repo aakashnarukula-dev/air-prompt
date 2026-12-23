@@ -34,6 +34,7 @@ private struct CompactWidgetView: View {
     let drag: WidgetDrag
 
     var body: some View {
+        let success = store.waveformState == .success
         HStack(spacing: 9) {
             signedInContent
         }
@@ -44,11 +45,11 @@ private struct CompactWidgetView: View {
                 .fill(.ultraThinMaterial)
                 .overlay(
                     Capsule(style: .continuous)
-                        .stroke(store.cleanGlow ? Color(red: 0.45, green: 0.85, blue: 1.0) : Color.white.opacity(0.08), lineWidth: store.cleanGlow ? 2 : 1)
+                        .stroke(success ? Color.mint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: success ? 2 : 1)
                 )
                 .overlay(SnakeBorder(active: store.isProcessing))
-                .shadow(color: store.cleanGlow ? Color(red: 0.45, green: 0.85, blue: 1.0).opacity(0.7) : .clear, radius: store.cleanGlow ? 14 : 0)
-                .animation(.easeInOut(duration: 0.35), value: store.cleanGlow)
+                .shadow(color: success ? Color.mint.opacity(0.25) : .clear, radius: success ? 5 : 0)
+                .animation(.easeInOut(duration: 0.35), value: success)
         )
     }
 
@@ -58,14 +59,10 @@ private struct CompactWidgetView: View {
         // slightly wider frame makes the WHOLE area clickable — otherwise SwiftUI
         // only registers taps on the thin opaque bars, so clicks kept missing.
         Button { drag.click { store.toggleRecording() } } label: {
-            WaveformIcon(
-                meter: store.meter,
-                active: store.isRecording,
-                color: store.isRecording ? .red : (store.cleanupNotice == nil ? .white : .orange)
-            )
-            .scaleEffect(0.8)   // slightly smaller so it matches the copy icons
-            .frame(width: 38, height: 34)
-            .contentShape(Rectangle())
+            WaveformIcon(meter: store.meter, state: store.waveformState)
+                .scaleEffect(0.8)   // slightly smaller so it matches the copy icons
+                .frame(width: 38, height: 34)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(store.isRecording ? "Stop recording" : (store.cleanupNotice ?? store.fallbackReason ?? "Start recording"))
@@ -123,13 +120,14 @@ private struct CompactWidgetView: View {
 
 private struct SnakeBorder: View {
     let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let segLen: Double = 0.22
     private let period: Double = 1.4
-    private let stroke = Color(red: 0.45, green: 0.85, blue: 1.0)
+    private let stroke = Color.mint
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion)) { context in
             let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
             ZStack {
                 segment(from: phase, length: segLen)
@@ -158,24 +156,60 @@ private struct SnakeBorder: View {
     }
 }
 
+enum WaveformState {
+    case idle, recording, processing, success, warning
+
+    var color: Color {
+        switch self {
+        case .idle: return .white
+        case .recording, .processing, .success: return .mint
+        case .warning: return .orange
+        }
+    }
+}
+
+extension WidgetStore {
+    var waveformState: WaveformState {
+        if isRecording { return .recording }
+        if isFinalizingSpeech || isProcessing { return .processing }
+        if cleanupNotice != nil { return .warning }
+        return cleanGlow ? .success : .idle
+    }
+}
+
 struct WaveformIcon: View {
     @ObservedObject var meter: WaveformMeter
-    let active: Bool
-    let color: Color
+    let state: WaveformState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let restingHeight: CGFloat = 22
     private static let restingHeights: [CGFloat] = [5, 14, restingHeight, 12, restingHeight, 12, 5]
 
     var body: some View {
+        let ripple = state == .processing && !reduceMotion
+        let glow = state == .success
         let bars = meter.levels.bars
-        HStack(alignment: .center, spacing: 2.5) {
-            ForEach(0..<7, id: \.self) { i in
-                Capsule(style: .continuous)
-                    .fill(color)
-                    .frame(width: 2, height: active ? 3 + 27 * CGFloat(bars[i]) : Self.restingHeights[i])
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !ripple)) { context in
+            HStack(alignment: .center, spacing: 2.5) {
+                ForEach(0..<7, id: \.self) { i in
+                    Capsule(style: .continuous)
+                        .fill(state.color)
+                        .frame(width: 2, height: height(i, level: bars[i], at: ripple ? context.date : nil))
+                }
             }
+            .frame(width: 32, height: 32)
+            .animation(.easeOut(duration: 0.09), value: bars)
         }
-        .frame(width: 32, height: 32)
-        .animation(.easeOut(duration: 0.09), value: bars)
-        .animation(.easeInOut(duration: 0.2), value: color)
+        .compositingGroup()
+        .shadow(color: .mint.opacity(glow ? 1 : 0), radius: 2)
+        .shadow(color: .mint.opacity(glow ? 0.85 : 0), radius: 5)
+        .animation(.easeInOut(duration: 0.22), value: state)
+    }
+
+    private func height(_ i: Int, level: Float, at date: Date?) -> CGFloat {
+        if state == .recording { return 3 + 27 * CGFloat(level) }
+        guard let date else { return Self.restingHeights[i] }
+        // A smooth crest travels across the seven bars once every 0.9 seconds.
+        let phase = date.timeIntervalSinceReferenceDate / 0.9 - Double(i) / 7
+        return 14 + 9 * cos(2 * .pi * phase)
     }
 }
