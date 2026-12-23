@@ -11,8 +11,12 @@
 Air Prompt is a native SwiftUI menu-bar app with a floating, draggable window.
 Mac dictation uses Apple Speech, which may process audio on the device or on Apple servers.
 The default cleanup model is **GPT-6.2 Sol** with low reasoning effort through the locally installed Codex CLI
-signed in with ChatGPT. The CLI runs only when a dictation finishes. It receives text,
-never microphone audio. Each cleanup counts toward the signed-in plan's Codex usage.
+signed in with ChatGPT. When recording starts, the widget prepares a temporary Codex session over
+standard input and output. It sends one cleanup request on the standard service tier
+after Apple Speech finishes. Only the final transcript is sent to Codex. No audio
+or interim guesses are sent. The session closes after use. Each cleanup counts
+toward the signed-in plan's Codex usage. If the session cannot be prepared, the
+widget can still use `codex exec` before any cleanup request has been sent.
 
 ## Install on a fresh Mac
 

@@ -14,7 +14,7 @@ struct ChatGPTCleaner {
     abandoned starts. Keep the speaker's final correction. Use lists for clearly
     enumerated points. Don't add greetings, commentary or invented information.
     """
-    private static let schema = """
+    static let schema = """
     {"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string"}}}
     """
     private struct Response: Decodable { let text: String }
@@ -38,6 +38,11 @@ struct ChatGPTCleaner {
         return paths.first(where: FileManager.default.isExecutableFile).map { URL(fileURLWithPath: $0) }
     }
 
+    static let disabled = ["apps", "plugins", "hooks", "shell_tool", "unified_exec",
+                        "shell_snapshot", "multi_agent", "multi_agent_v2"]
+    static let environment = ["HOME": NSHomeDirectory(), "USER": NSUserName(), "TMPDIR": NSTemporaryDirectory(),
+                             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"]
+
     var executable: URL? = installedCLI
     var timeout: TimeInterval = 8
 
@@ -55,17 +60,19 @@ struct ChatGPTCleaner {
         guard String(decoding: status, as: UTF8.self).contains("Logged in using ChatGPT") else {
             throw Failure.loginRequired
         }
-        let disabled = ["apps", "plugins", "hooks", "shell_tool", "unified_exec",
-                        "shell_snapshot", "multi_agent", "multi_agent_v2"]
         let args = ["exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
                     "--sandbox", "read-only", "--no-subagents", "--no-read-memories",
                     "--web-search", "disabled", "--model", Self.model, "--effort", "low",
                     "-c", "forced_login_method=\"chatgpt\"", "-c", "project_doc_max_bytes=0",
                     "-c", "approval_policy=\"never\"", "-c", "model_instructions_file=\"\(instructions.path)\"",
                     "--output-schema", "schema.json", "--color", "never"]
-            + disabled.flatMap { ["--disable", $0] } + ["-"]
+            + Self.disabled.flatMap { ["--disable", $0] } + ["-"]
         let data = try await run(executable, in: dir, args: args,
                                  input: JSONEncoder().encode(transcript), seconds: timeout)
+        return try Self.decode(data)
+    }
+
+    static func decode(_ data: Data) throws -> String {
         guard let response = try? JSONDecoder().decode(Response.self, from: data),
               !response.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw Failure.invalidResponse }
@@ -80,8 +87,7 @@ struct ChatGPTCleaner {
         child.currentDirectoryURL = dir
         child.arguments = args
         // Never inherit API keys, provider overrides, or project credentials.
-        child.environment = ["HOME": NSHomeDirectory(), "USER": NSUserName(), "TMPDIR": NSTemporaryDirectory(),
-                             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"]
+        child.environment = Self.environment
         let stdout = Pipe()
         let stdin = Pipe()
         child.standardInput = input == nil ? FileHandle.nullDevice : stdin

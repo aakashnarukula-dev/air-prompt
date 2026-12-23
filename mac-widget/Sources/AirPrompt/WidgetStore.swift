@@ -25,12 +25,13 @@ final class WidgetStore: ObservableObject {
     private var pasteTask: Task<Void, Never>?
     private let output: TranscriptOutput
     private let cleanupLimit: Duration
-    private let clean: @Sendable (String) async throws -> String
+    private var prepared: PreparedCleanup?
+    private let clean: (@Sendable (String) async throws -> String)?
     @Published private(set) var fallbackReason: String?
     var usedRawFallback: Bool { fallbackReason != nil }
 
     init(output: TranscriptOutput? = nil, cleanupLimit: Duration = .seconds(8),
-         clean: @escaping @Sendable (String) async throws -> String = { try await ChatGPTCleaner().clean($0) }) {
+         clean: (@Sendable (String) async throws -> String)? = nil) {
         self.output = output ?? AccessibilityService.shared
         self.cleanupLimit = cleanupLimit
         self.clean = clean
@@ -534,6 +535,7 @@ final class WidgetStore: ObservableObject {
             return
         }
 
+        if useChatGPT && clean == nil { prepared = PreparedCleanup() }
         isRecording = true
         userStoppedRecording = false
         dictation = Dictation()
@@ -581,11 +583,13 @@ final class WidgetStore: ObservableObject {
         if recoveryAttempts >= 3 {
             Self.log("WATCHDOG: \(recoveryAttempts) recoveries exhausted (\(reason)) — aborting")
             recoveryAttempts = 0
+            prepared = nil
             cleanupNotice = "Mic unresponsive. Toggle the mic again or restart the app."
             state = "error"
             finalizeRecording()
             return
         }
+        prepared = nil
         recoveryAttempts += 1
         Self.log("WATCHDOG: recovery attempt \(recoveryAttempts) (\(reason)) — rebuilding after settle delay")
         bufferWatchdog?.invalidate()
@@ -701,6 +705,7 @@ final class WidgetStore: ObservableObject {
         let text = dictation.text
         finalizeRecording()
         if text.isEmpty {
+            prepared = nil
             cleanupNotice = error ?? "No speech detected. Check the selected input device."
         } else {
             sendTranscript(text: text)
@@ -759,6 +764,7 @@ final class WidgetStore: ObservableObject {
     }
 
     func cancelLocalCleanup() {
+        prepared = nil
         cleanupDeadline?.cancel()
         cleanupDeadline = nil
         guard let cleanupTask else { return }
@@ -768,6 +774,7 @@ final class WidgetStore: ObservableObject {
     }
 
     private func cleanWithChatGPT(_ transcript: String) {
+        let session = prepared
         cancelLocalCleanup()
         processingWatchdog?.invalidate()
         isProcessing = true
@@ -796,7 +803,10 @@ final class WidgetStore: ObservableObject {
         // against a UI deadline. Only one result may claim this dictation.
         cleanupTask = Task { [clean] in
             do {
-                let result = try await clean(transcript)
+                let result: String
+                if let clean { result = try await clean(transcript) }
+                else if let session { result = try await session.clean(transcript) }
+                else { result = try await ChatGPTCleaner().clean(transcript) }
                 guard !Task.isCancelled else { return }
                 finish(result, nil)
             } catch {

@@ -65,3 +65,87 @@ func liveSubscriptionCleanup() async throws {
     #expect(result.contains("TypeScript"))
     #expect(result.contains("?"))
 }
+
+// Minimal stdio fixture. A failed turn must never be resubmitted through exec.
+private func preparedCLI(_ final: String) throws -> URL {
+    try fakeCLI(#"""
+    if [ "$1" = login ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
+    if [ "$1" = exec ]; then echo '{"text":"Incorrect retry"}'; exit 0; fi
+    [ "$1" = app-server ] || exit 1
+    case "$*" in *"private phrase"*) exit 2;; esac
+    IFS= read -r init
+    echo '{"id":1,"result":{}}'
+    IFS= read -r initialized
+    IFS= read -r account
+    echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+    IFS= read -r config
+    echo '{"id":3,"result":{"config":{"mcp_servers":{"demo":{}}}}}'
+    IFS= read -r thread
+    for arg in '"enabled":false' '"ephemeral":true' '"read-only"' '"gpt-6.2-sol"' '"serviceTier":"default"'; do
+        case "$thread" in *"$arg"*) ;; *) exit 3;; esac
+    done
+    echo '{"id":4,"result":{"thread":{"id":"t","ephemeral":true},"model":"gpt-6.2-sol","serviceTier":"default","approvalPolicy":"never","modelProvider":"openai","sandbox":{"type":"readOnly"}}}'
+    IFS= read -r turn
+    for arg in '"effort":"low"' 'private phrase' 'outputSchema'; do
+        case "$turn" in *"$arg"*) ;; *) exit 4;; esac
+    done
+    echo '{"id":5,"result":{"turn":{"id":"a"}}}'
+    echo '{"method":"item/completed","params":{"threadId":"other","turnId":"a","item":{"type":"agentMessage","text":"wrong thread"}}}'
+    """# + "\n" + final)
+}
+
+@Test func preparedCleanupUsesOneCompletedTurn() async throws {
+    let cli = try preparedCLI(#"""
+    printf '%s\n' '{"method":"item/completed","params":{"threadId":"t","turnId":"a","item":{"type":"agentMessage","text":"{\"text\":\"Cleaned.\"}"}}}'
+    echo '{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}'
+    """#)
+    defer { try? FileManager.default.removeItem(at: cli) }
+    let session = PreparedCleanup(ChatGPTCleaner(executable: cli))
+    let answer = try await session.clean("private phrase")
+    #expect(answer == "Cleaned.")
+    await #expect(throws: ChatGPTCleaner.Failure.failed) { try await session.clean("duplicate") }
+}
+
+@Test func lostTurnDoesNotResubmit() async throws {
+    let cli = try preparedCLI("exit 1")
+    defer { try? FileManager.default.removeItem(at: cli) }
+    await #expect(throws: ChatGPTCleaner.Failure.failed) {
+        try await PreparedCleanup(ChatGPTCleaner(executable: cli)).clean("private phrase")
+    }
+}
+
+@Test func unsupportedHandshakeUsesPreviousCleaner() async throws {
+    let cli = try fakeCLI(#"""
+    case "$1" in
+       app-server) exit 1;;
+       login) echo 'Logged in using ChatGPT' >&2;;
+       exec) cat >/dev/null; echo '{"text":"Compatible."}';;
+    esac
+    """#)
+    defer { try? FileManager.default.removeItem(at: cli) }
+    let answer = try await PreparedCleanup(ChatGPTCleaner(executable: cli)).clean("test")
+    #expect(answer == "Compatible.")
+}
+
+@Test func cancelledPreparedTurnStops() async throws {
+    let cli = try preparedCLI("exec sleep 10")
+    defer { try? FileManager.default.removeItem(at: cli) }
+    let session = PreparedCleanup(ChatGPTCleaner(executable: cli))
+    let started = ContinuousClock.now
+    let task = Task { try await session.clean("private phrase") }
+    try await Task.sleep(for: .milliseconds(300))
+    task.cancel()
+    if case .success = await task.result { Issue.record("Unexpected answer after cancellation") }
+    #expect(started.duration(to: .now) < .seconds(3))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AIR_PROMPT_LIVE_TEST"] == "1"))
+func livePreparedCleanup() async throws {
+    let session = PreparedCleanup()
+    try await Task.sleep(for: .seconds(4)) // Simulated recording time, no audio sent.
+    let start = ContinuousClock.now
+    let answer = try await session.clean("um move the meeting to Thursday no sorry Friday at three")
+    print("Prepared Sol cleanup duration", start.duration(to: .now))
+    #expect(answer.contains("Friday") && !answer.contains("Thursday"))
+    #expect(answer.localizedCaseInsensitiveContains("three") || answer.contains("3"))
+}

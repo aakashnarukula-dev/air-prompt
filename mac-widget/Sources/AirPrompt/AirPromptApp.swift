@@ -151,6 +151,10 @@ struct AirPromptApp: App {
                 // lets a cold launch finish bootstrap/permission setup first.
                 .onOpenURL { url in
                     guard url.scheme == "airprompt", url.host == "record" else { return }
+                    if store.isRecording {
+                        store.stopRecording()
+                        return
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         store.toggleRecording()
                     }
