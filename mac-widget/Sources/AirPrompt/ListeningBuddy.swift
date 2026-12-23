@@ -159,27 +159,27 @@ private struct BuddyPose: View, Animatable {
                     let eyelid = curve(.init(x: x-3.8, y: 21), .init(x: x, y: 26), .init(x: x+3.8, y: 21))
                     head.stroke(eyelid, with: .color(ink), style: pen)
                 }
-                head.fill(oval(31, 29, 2.7, 2.9), with: .color(ink))
-                // The puffs start at the mouth and drift past the cheek.
-                let breath = cycle / (2 * .pi * 2.8)
-                for offset: Double in still ? [0.52] : [0, 0.5] {
-                    let progress = still ? offset : (breath + offset).truncatingRemainder(dividingBy: 1)
-                    let radius = 2.4 + 3.2 * progress
-                    let puff = oval(34 + 33 * progress, 29 - 7 * progress * progress, radius, radius * 0.82)
-                    var air = head
-                    air.opacity = min(1, progress * 8) * (1 - progress * progress)
-                    air.fill(puff, with: .color(.mint.opacity(0.22)))
-                    air.stroke(puff, with: .color(.mint), style: .init(lineWidth: 2.3))
-                }
-                // Use drawn marks for a legible silhouette at 24 pt.
-                let sleepMarks: [(CGFloat, CGFloat, CGFloat)] = [(45, 16, 7), (54, 4, 11)]
-                for (x, y, width) in sleepMarks {
+                let mouth = CGPoint(x: 31, y: 29)
+                head.fill(oval(mouth.x, mouth.y, 2.7, 2.9), with: .color(ink))
+
+                // Anchor each Z to the tilted mouth and keep the letter upright.
+                var breath = head
+                breath.translateBy(x: mouth.x, y: mouth.y)
+                breath.rotate(by: .degrees(-tilt))
+                let cycleProgress = cycle / (2 * .pi * 2.6)
+                for offset: Double in still ? [0.64] : [0, 0.5] {
+                    let progress = (cycleProgress + offset).truncatingRemainder(dividingBy: 1)
+                    let halfSize = 2.4 + 3.6 * progress
+                    var mark = breath
+                    mark.translateBy(x: 38 * progress, y: -13 * progress - 21 * progress * progress)
+                    mark.opacity = min(1, progress * 8) * (1 - progress * progress)
+
                     var z = Path()
-                    z.move(to: CGPoint(x: x, y: y))
-                    z.addLine(to: CGPoint(x: x+width, y: y))
-                    z.addLine(to: CGPoint(x: x, y: y+width))
-                    z.addLine(to: CGPoint(x: x+width, y: y+width))
-                    ctx.stroke(z, with: .color(.mint), style: .init(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
+                    z.move(to: CGPoint(x: -halfSize, y: -halfSize))
+                    z.addLine(to: CGPoint(x: halfSize, y: -halfSize))
+                    z.addLine(to: CGPoint(x: -halfSize, y: halfSize))
+                    z.addLine(to: CGPoint(x: halfSize, y: halfSize))
+                    mark.stroke(z, with: .color(.mint), style: .init(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
                 }
             } else if joy > 0.5 {
                 // A broad grin and two mint twinkles read even at 24 points.
