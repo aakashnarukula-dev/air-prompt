@@ -6,9 +6,15 @@ struct Dictation {
     private var segments: [String] = []
     private var partial = ""
 
-    mutating func update(_ text: String?) {
-        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+    /// A repeated partial or a final punctuation pass is not new speech.
+    @discardableResult
+    mutating func update(_ text: String?) -> Bool {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty, text != partial else { return false }
+        let previous = partial
         partial = text
+        return text.trimmingCharacters(in: .punctuationCharacters)
+            .caseInsensitiveCompare(previous.trimmingCharacters(in: .punctuationCharacters)) != .orderedSame
     }
 
     mutating func commit() {

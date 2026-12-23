@@ -18,6 +18,7 @@ final class WidgetStore: ObservableObject {
     @Published var isRecording = false {
         didSet {
             meter.update(.quiet)
+            if oldValue != isRecording { resetSilenceTimer() }
             // A watchdog retry briefly stops input within the same session.
             if isRecording || recoveryAttempts == 0 || !wantsToRecord {
                 updateMicCue(active: isRecording)
@@ -43,6 +44,9 @@ final class WidgetStore: ObservableObject {
     private var cleanupDeadline: Task<Void, Never>?
     private var pasteTask: Task<Void, Never>?
     private let output: TranscriptOutput
+    private let silenceLimit: Duration
+    private var silenceDeadline: ContinuousClock.Instant?
+    private var silenceTask: Task<Void, Never>?
     private let cleanupLimit: Duration
     private var prepared: PreparedCleanup?
     private let clean: (@Sendable (String) async throws -> String)?
@@ -50,10 +54,11 @@ final class WidgetStore: ObservableObject {
     var usedRawFallback: Bool { fallbackReason != nil }
 
     init(playMicCue: @escaping (MicCue) -> Void = { _ in }, output: TranscriptOutput? = nil,
-         cleanupLimit: Duration = .seconds(8),
+         silenceLimit: Duration = .seconds(30), cleanupLimit: Duration = .seconds(8),
          clean: (@Sendable (String) async throws -> String)? = nil) {
         self.output = output ?? AccessibilityService.shared
         self.playMicCue = playMicCue
+        self.silenceLimit = silenceLimit
         self.cleanupLimit = cleanupLimit
         self.clean = clean
     }
@@ -649,6 +654,46 @@ final class WidgetStore: ObservableObject {
         }
     }
 
+    // One sleeper per recording. Apple can finish and restart recognition
+    // segments during a pause, so their lifetimes must not reset the clock.
+    private func resetSilenceTimer() {
+        silenceTask?.cancel()
+        silenceTask = nil
+        silenceDeadline = nil
+        guard isRecording else { return }
+        silenceDeadline = .now + silenceLimit
+        silenceTask = Task { [weak self] in
+            while let deadline = self?.silenceDeadline {
+                do { try await Task.sleep(until: deadline, tolerance: .milliseconds(10), clock: .continuous) }
+                catch { return }
+                guard !Task.isCancelled, let self, self.isRecording else { return }
+                guard self.silenceDeadline == deadline else { continue }
+                // A speaker can resume just before the deadline. Give Speech
+                // one bounded chance to report those words, even in a noisy room.
+                if self.meter.levels != .quiet {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    guard !Task.isCancelled, self.isRecording else { return }
+                    guard self.silenceDeadline == deadline else { continue }
+                }
+                self.stopRecording()
+                return
+            }
+        }
+    }
+
+    func receiveSpeech(_ text: String?, taskEnded: Bool, fatalMessage: String?) {
+        if dictation.update(text), isRecording {
+            silenceDeadline = .now + silenceLimit
+        }
+        guard taskEnded else { return }
+        dictation.commit()
+        if isFinalizingSpeech || fatalMessage != nil {
+            completeDictation(error: fatalMessage)
+        } else if isRecording {
+            restartRecognitionTask()
+        }
+    }
+
     private func startRecognitionTask(recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest) {
         recognitionGeneration += 1
         let generation = recognitionGeneration
@@ -684,14 +729,7 @@ final class WidgetStore: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.recognitionGeneration == generation else { return }
-                    self.dictation.update(text)
-                    guard taskEnded else { return }
-                    self.dictation.commit()
-                    if self.isFinalizingSpeech || fatalMessage != nil {
-                        self.completeDictation(error: fatalMessage)
-                    } else if self.isRecording {
-                        self.restartRecognitionTask()
-                    }
+                    self.receiveSpeech(text, taskEnded: taskEnded, fatalMessage: fatalMessage)
                 }
             }
         }

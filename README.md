@@ -69,6 +69,10 @@ paste buttons and the draggable window at its saved position.
    Use **Enable Auto-Paste…** in the waveform menu to reopen the pane while running.
    The sparkle button pastes cleaned text and the plain clipboard pastes raw text.
 4. While recording, the red bars follow microphone volume and flatten during pauses.
+   After 30 seconds without new speech, Air Prompt stops the Mac microphone,
+   cleans the transcript and pastes it. New words restart the countdown. If
+   sound is present at the deadline, speech recognition gets one extra second.
+   If no words were recognized, Air Prompt leaves the clipboard untouched.
    If ChatGPT fails or takes more than eight seconds, the widget pastes the original
    transcript once. A late result cannot paste a second copy. If you change apps or
    copy something while waiting, choose the appropriate clipboard button to paste.

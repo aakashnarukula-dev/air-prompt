@@ -171,3 +171,76 @@ private func notchPhase(_ store: WidgetStore) -> ListeningBuddy.Phase {
     #expect(output.pasted == ["This was dictated"])
     #expect(!store.isProcessing && store.usedRawFallback)
 }
+
+@Test func speechProgressIgnoresRepeatedResultsAndFinalPunctuation() {
+    var speech = Dictation()
+    let changes = [nil, "first", "first ", "first phrase", "First phrase."].map { speech.update($0) }
+    #expect(changes == [false, true, false, true, false])
+    speech.commit()
+    let newSegment = speech.update("First phrase.")
+    #expect(newSegment)
+    #expect(speech.text == "First phrase. First phrase.")
+}
+
+@Test @MainActor func silenceStopsOnceAndIncludesTheLastSpeechResult() async throws {
+    let output = TestOutput()
+    let store = WidgetStore(output: output, silenceLimit: .milliseconds(500)) { "Clean: " + $0 }
+    store.isRecording = true
+    store.receiveSpeech("First part.", taskEnded: true, fatalMessage: nil)
+    try await Task.sleep(for: .milliseconds(300))
+    store.receiveSpeech("Second", taskEnded: false, fatalMessage: nil)
+    try await Task.sleep(for: .milliseconds(260))
+    #expect(store.isRecording && output.pasted.isEmpty)
+    try await waitUntil { store.isFinalizingSpeech }
+    #expect(!store.isRecording)
+    store.receiveSpeech("Second part.", taskEnded: true, fatalMessage: nil)
+    try await waitUntil { !output.pasted.isEmpty }
+    #expect(output.pasted == ["Clean: First part. Second part."])
+    #expect(notchPhase(store) == .meditating)
+}
+
+@Test @MainActor func silentRecordingLeavesClipboardAlone() async throws {
+    let output = TestOutput()
+    output.copy("unrelated")
+    let store = WidgetStore(output: output, silenceLimit: .milliseconds(50)) { _ in
+        Issue.record("Empty recording sent for cleanup")
+        return ""
+    }
+    store.isRecording = true
+    try await waitUntil { store.isFinalizingSpeech }
+    store.receiveSpeech(nil, taskEnded: true, fatalMessage: nil)
+    #expect(!store.isRecording && !store.isProcessing)
+    #expect(output.revision == 1 && output.clipboard == "unrelated" && output.pasted.isEmpty)
+}
+
+@Test @MainActor func manualStopCancelsSilenceDeadline() async throws {
+    let output = TestOutput()
+    let store = WidgetStore(output: output, silenceLimit: .milliseconds(500)) { $0 }
+    store.isRecording = true
+    try await Task.sleep(for: .milliseconds(300))
+    store.toggleRecording()
+    store.receiveSpeech("Manual.", taskEnded: true, fatalMessage: nil)
+    try await waitUntil { !output.pasted.isEmpty }
+    store.isRecording = true
+    try await Task.sleep(for: .milliseconds(260))
+    #expect(store.isRecording && output.pasted == ["Manual."])
+    store.isRecording = false
+}
+
+@Test @MainActor func backgroundNoiseCannotKeepTheMicOpenIndefinitely() async throws {
+    let output = TestOutput()
+    let store = WidgetStore(output: output, silenceLimit: .milliseconds(60))
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 700))
+    buffer.frameLength = 700
+    let samples = try #require(buffer.floatChannelData)[0]
+    for i in 0..<700 { samples[i] = 0.02 * sin(Float(i) * .pi / 20) }
+    store.isRecording = true
+    store.meter.update(WaveformLevels(buffer))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(store.isRecording)
+    try await waitUntil { store.isFinalizingSpeech }
+    #expect(!store.isRecording)
+    store.receiveSpeech(nil, taskEnded: true, fatalMessage: nil)
+    #expect(output.revision == 0)
+}
