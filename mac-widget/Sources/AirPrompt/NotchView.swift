@@ -3,6 +3,10 @@ import SwiftUI
 struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
+    private static let waveformScale: CGFloat = 0.74
+    // Round up to include the clear space above the sprout and below the feet.
+    private static let buddyHeight = (WaveformIcon.restingHeight * waveformScale).rounded(.up)
+
     var phase: ListeningBuddy.Phase {
         if store.isRecording { return .listening }
         if store.isFinalizingSpeech || store.isProcessing { return .thinking }
@@ -30,7 +34,7 @@ struct NotchView: View {
     var body: some View {
         HStack(spacing: 0) {
             ListeningBuddy(meter: store.meter, phase: phase, happy: store.cleanGlow)
-                .frame(width: 37, height: min(32, layout.height - 6))
+                .frame(width: Self.buddyHeight * 64 / 56, height: Self.buddyHeight)
                 .offset(x: 3)
                 .frame(width: NotchLayout.wing, height: layout.height)
 
@@ -39,7 +43,7 @@ struct NotchView: View {
 
             Button { store.toggleRecording() } label: {
                 WaveformIcon(meter: store.meter, active: store.isRecording, color: waveformColor)
-                    .scaleEffect(0.74)
+                    .scaleEffect(Self.waveformScale)
                     .offset(x: -3)
                     .frame(width: NotchLayout.wing, height: layout.height)
                     .contentShape(Rectangle())

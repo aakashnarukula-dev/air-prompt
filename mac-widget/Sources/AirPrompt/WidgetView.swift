@@ -162,7 +162,8 @@ struct WaveformIcon: View {
     @ObservedObject var meter: WaveformMeter
     let active: Bool
     let color: Color
-    private let restingHeights: [CGFloat] = [5, 14, 22, 12, 22, 12, 5]
+    static let restingHeight: CGFloat = 22
+    private static let restingHeights: [CGFloat] = [5, 14, restingHeight, 12, restingHeight, 12, 5]
 
     var body: some View {
         let bars = meter.levels.bars
@@ -170,7 +171,7 @@ struct WaveformIcon: View {
             ForEach(0..<7, id: \.self) { i in
                 Capsule(style: .continuous)
                     .fill(color)
-                    .frame(width: 2, height: active ? 3 + 27 * CGFloat(bars[i]) : restingHeights[i])
+                    .frame(width: 2, height: active ? 3 + 27 * CGFloat(bars[i]) : Self.restingHeights[i])
             }
         }
         .frame(width: 32, height: 32)
