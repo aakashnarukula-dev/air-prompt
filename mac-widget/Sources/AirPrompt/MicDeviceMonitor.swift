@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import os
 
 // Detects USB input devices appearing or disappearing from the system. Use
 // case: a mic whose physical button is a hardware USB disconnect (not a mute
@@ -152,16 +153,10 @@ final class MicDeviceMonitor {
         return name?.takeRetainedValue() as String?
     }
 
-    private static func log(_ msg: String) {
-        let line = "\(Date()) MicDeviceMonitor: \(msg)\n"
-        guard let data = line.data(using: .utf8) else { return }
-        let url = URL(fileURLWithPath: "/tmp/airprompt.log")
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            try? handle.close()
-        } else {
-            try? data.write(to: url)
-        }
+    private static func log(_ msg: @autoclosure () -> String) {
+        #if DEBUG
+        let message = msg()
+        Logger(subsystem: "com.airprompt.widget", category: "audio").debug("\(message, privacy: .private)")
+        #endif
     }
 }

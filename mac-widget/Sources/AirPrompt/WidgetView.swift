@@ -13,8 +13,8 @@ struct WidgetView: View {
     // (otherwise the top edge + right cap of the rotating border get cut off).
     private static let inset: CGFloat = 10
 
-    // Waveform (mic) + AI-copy + raw-copy + close.
-    private var windowSize: CGSize { CGSize(width: 195, height: 52) }
+    // Drag grip + waveform (mic) + AI-copy + raw-copy + close.
+    private var windowSize: CGSize { CGSize(width: 216, height: 52) }
 
     var body: some View {
         let base = CGSize(width: windowSize.width + Self.inset * 2,
@@ -32,17 +32,19 @@ struct WidgetView: View {
 private struct CompactWidgetView: View {
     @ObservedObject var store: WidgetStore
 
-    private var isReceiving: Bool {
-        store.state == "receiving"
-    }
-
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 9) {
+            Image(systemName: "circle.grid.2x3.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.65))
+                .frame(width: 18, height: 34)
+                .overlay(DragRegion())
+                .help("Drag to move Air Prompt")
             signedInContent
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 195)
+        .frame(width: 216)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -53,7 +55,6 @@ private struct CompactWidgetView: View {
                 .overlay(SnakeBorder(active: store.isProcessing))
                 .shadow(color: store.cleanGlow ? Color(red: 0.45, green: 0.85, blue: 1.0).opacity(0.7) : .clear, radius: store.cleanGlow ? 14 : 0)
                 .animation(.easeInOut(duration: 0.35), value: store.cleanGlow)
-                // .background(DragRegion())  // TEMP disabled — may eat button clicks
         )
     }
 
@@ -64,15 +65,15 @@ private struct CompactWidgetView: View {
         // only registers taps on the thin opaque bars, so clicks kept missing.
         Button { store.toggleRecording() } label: {
             WaveformIcon(
-                active: store.isRecording || store.isSpeaking,
-                color: store.isRecording ? Color.red : Color.white
+                active: store.isRecording,
+                color: store.isRecording ? .red : (store.cleanupNotice == nil ? .white : .orange)
             )
             .scaleEffect(0.8)   // slightly smaller so it matches the copy icons
             .frame(width: 38, height: 34)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(store.isRecording ? "Stop recording" : "Start recording")
+        .help(store.isRecording ? "Stop recording" : (store.cleanupNotice ?? "Start recording"))
 
         // Copy the AI-CLEANED text — clipboard with a "sparkles" (AI) badge
         // overlapping its top-right corner, so it reads as the AI copy vs the
@@ -121,34 +122,8 @@ private struct CompactWidgetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help("Hide widget")
     }
-}
-
-private struct PairingWidgetView: View {
-    @ObservedObject var store: WidgetStore
-
-    private var qrImage: NSImage? {
-        guard !store.joinURL.isEmpty else { return nil }
-        return QRCode.make(from: store.joinURL)
-    }
-
-    var body: some View {
-        Group {
-            if let qrImage {
-                Image(nsImage: qrImage)
-                    .interpolation(.none)
-                    .resizable()
-                    .aspectRatio(1, contentMode: .fill)
-                    .frame(width: 224, height: 224)
-            } else {
-                Color.white.opacity(0.06)
-                    .frame(width: 224, height: 224)
-                    .overlay(ProgressView().scaleEffect(1.2))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
 }
 
 private struct SnakeBorder: View {
@@ -159,7 +134,7 @@ private struct SnakeBorder: View {
     private let stroke = Color(red: 0.45, green: 0.85, blue: 1.0)
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { context in
             let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
             ZStack {
                 segment(from: phase, length: segLen)

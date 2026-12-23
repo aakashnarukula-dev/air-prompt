@@ -248,7 +248,7 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
           break;
         }
         const mode: Mode = s.mode;
-        console.log(JSON.stringify({ level: "info", msg: "audio_stop: prepared", sid, mode, combinedLen: combined.length, combinedPreview: combined.slice(0, 80) }));
+        console.log(JSON.stringify({ level: "info", msg: "audio_stop: prepared", sid, mode, combinedLen: combined.length }));
         let outText = combined;
         let cleanerFallback = false;
         if (mode === "prompt") {
@@ -264,7 +264,7 @@ export function attachHandler(socket: WebSocket, deps: HandlerDeps) {
             const r = await deps.cleaner(combined);
             outText = r.text;
             cleanerFallback = r.fallback;
-            console.log(JSON.stringify({ level: "info", msg: "cleaned", sid, inLen: combined.length, outLen: outText.length, cleanMs: Math.round(performance.now() - cleanStart), sinceStopMs: Math.round(performance.now() - stopAt), outPreview: outText.slice(0, 120) }));
+            console.log(JSON.stringify({ level: "info", msg: "cleaned", sid, inLen: combined.length, outLen: outText.length, cleanMs: Math.round(performance.now() - cleanStart), sinceStopMs: Math.round(performance.now() - stopAt) }));
           } catch (e: any) {
             console.log(JSON.stringify({ level: "error", msg: "cleaner failed", sid, error: e?.message ?? String(e) }));
             send(socket, { type: "error", protocolVersion: PROTOCOL_VERSION, code: "internal", message: e?.message ?? "cleanup failed" });

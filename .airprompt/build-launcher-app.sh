@@ -13,12 +13,12 @@ SWIFT_BIN="/usr/bin/swift"
 ICON_FILE="$ROOT/assets/icon/AirPrompt.icns"
 
 cd "$WIDGET_DIR"
-"$SWIFT_BIN" build --product AirPromptLauncher >/dev/null
+"$SWIFT_BIN" build -c release --product AirPromptLauncher >/dev/null
 
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$WIDGET_DIR/.build/debug/AirPromptLauncher" "$MACOS_DIR/AirPromptLauncher"
+cp "$WIDGET_DIR/.build/release/AirPromptLauncher" "$MACOS_DIR/AirPromptLauncher"
 chmod +x "$MACOS_DIR/AirPromptLauncher"
 cp "$ICON_FILE" "$RESOURCES_DIR/AirPrompt.icns"
 cp "$ROOT/assets/icon/MenuBarTemplateIcon.png" "$RESOURCES_DIR/MenuBarTemplateIcon.png"
@@ -58,4 +58,6 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+codesign --force --sign - --timestamp=none "$APP_DIR" >&2
+codesign --verify --strict "$APP_DIR"
 echo "$APP_DIR"

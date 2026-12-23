@@ -3,49 +3,76 @@ import AudioToolbox
 import AVFoundation
 import Combine
 import CoreAudio
-import CoreImage.CIFilterBuiltins
+import os
 import Foundation
-import ServiceManagement
 import Speech
 
 @MainActor
 final class WidgetStore: ObservableObject {
     static let defaultPrompt = "Tap mic to talk."
 
-    @Published var sessionId: String = "default"
-    @Published var pairToken: String = ""
-    @Published var joinURL = ""
-    private var mobileBaseURL: String = ""
-    @Published var state = "idle"
-    @Published var liveText = defaultPrompt
-    @Published var lastText = ""        // AI-cleaned text (from the backend/Gemini)
+    private var state = "idle"
+    private var liveText = defaultPrompt
+    @Published var lastText = ""        // Cleaned text
     @Published var lastRawText = ""     // raw transcription (pre-cleanup)
-    @Published var copiedShareLink = false
-    @Published var mobileConnected = false
-    @Published var showQRCode = false
     @Published var isRecording = false
-    @Published var micPermissionDenied = false
     @Published var cleanGlow = false
     @Published var isProcessing = false
-    @Published var isSpeaking = false
-    private var lastSpeechTime: TimeInterval = 0
-    private var speechHangoverTimer: Timer?
+    private var cleanupTask: Task<Void, Never>?
+    @Published private(set) var cleanupNotice: String?
+    var useChatGPT: Bool {
+        get { !UserDefaults.standard.bool(forKey: "useServerCleanup") }
+        set {
+            cancelLocalCleanup()
+            pendingTranscript = nil
+            endProcessing()
+            cleanupNotice = nil
+            UserDefaults.standard.set(!newValue, forKey: "useServerCleanup")
+            updateBackend()
+        }
+    }
+    var phoneEnabled: Bool {
+        get {
+            if let saved = UserDefaults.standard.object(forKey: "connectPhone") as? Bool { return saved }
+            return Bundle.main.bundleURL.deletingLastPathComponent().lastPathComponent == ".airprompt"
+                || AppConfigLoader.load() != nil || ProcessInfo.processInfo.environment["AIR_PROMPT_BACKEND_URL"] != nil
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "connectPhone")
+            updateBackend()
+        }
+    }
+
+    private func updateBackend() {
+        if phoneEnabled || !useChatGPT {
+            connect()
+        } else {
+            retry?.invalidate()
+            keepaliveTimer?.invalidate()
+            socket?.cancel()
+            socket = nil
+            pendingTranscript = nil
+            backendReady = false
+        }
+    }
 
     // Single-user no-auth mode: there is no login. The backend treats every Mac
     // hello without a token as the fixed local user.
 
     private var socket: URLSessionWebSocketTask?
-    private var config = AppConfigLoader.load()
-    private var currentBackendBase = ""
+    private var retry: Timer?
+    private var reconnectDelay = ReconnectDelay()
+    private(set) var backendReady = false
     private var speechRecognizer: SFSpeechRecognizer?
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private let audioTap = AudioTap()
+    private var recognitionGeneration = 0
     private var recognitionTask: SFSpeechRecognitionTask?
     // Recreated at the start of each beginRecognition. AVAudioEngine doesn't
     // recover cleanly from input-device disconnect/reconnect cycles — after a
     // USB mic round-trips, start() returns success but isRunning stays false
     // and no buffers ever arrive. A fresh engine rebinds to the current
     // default input and works reliably.
-    private var audioEngine = AVAudioEngine()
+    private lazy var audioEngine = AVAudioEngine()
     private var currentSeq: Int = 0
     // Accumulated finalized segments during a single recording session. Apple's
     // SFSpeechRecognizer auto-finalizes on silence and resets its transcript;
@@ -63,7 +90,6 @@ final class WidgetStore: ObservableObject {
     private var wantsToRecord: Bool = false
 
     private var didBootstrap = false
-    private var configPollTimer: Timer?
     private var hotKey: GlobalHotKey?
     private var micButtonMonitor: MicButtonMonitor?
     private var micDeviceMonitor: MicDeviceMonitor?
@@ -74,11 +100,6 @@ final class WidgetStore: ObservableObject {
     // freshly-created engines start with isRunning=true but receive no tap
     // buffers. See /tmp/airprompt.log analysis 2026-05-24.
     private var micButtonMonitorDisabled = false
-    private var firstBufferReceived = false
-    // Count of tap buffers in the current recording. A healthy engine streams
-    // ~10/sec even during silence; a stalled engine delivers one zero buffer then
-    // nothing. The buffer watchdog checks sustained count, not just "got one".
-    private var tapBufferCount = 0
     private var bufferWatchdog: Timer?
     private var recoveryAttempts = 0
     // systemUptime of the last finalizeRecording. A device-add (MicDeviceMonitor
@@ -114,7 +135,7 @@ final class WidgetStore: ObservableObject {
     // missed keepalive — before we send a transcript into a dead connection.
     private static let livenessWindow: TimeInterval = 14
     private var socketHealthy: Bool {
-        socket?.state == .running
+        backendReady && socket?.state == .running
             && ProcessInfo.processInfo.systemUptime - lastRecvAt < Self.livenessWindow
     }
 
@@ -127,36 +148,14 @@ final class WidgetStore: ObservableObject {
             }
             Self.log("hotkey registered: \(HotKeyBinding.display)")
         }
-        registerLoginItem()
         // Order matters: device monitor's start() snapshots existing USB inputs
         // and may immediately fire onUSBDetected, flipping micButtonMonitorDisabled
         // so the button monitor never starts in the first place.
         startMicDeviceMonitorIfNeeded()
         startMicButtonMonitorIfNeeded()
-        let mobileBase = config?.mobileURL
-            ?? ProcessInfo.processInfo.environment["AIR_PROMPT_MOBILE_URL"]
-            ?? ""
-        currentBackendBase = config?.backendURL
-            ?? ProcessInfo.processInfo.environment["AIR_PROMPT_BACKEND_URL"]
-            ?? AppConfig.backendBaseURL
-        mobileBaseURL = mobileBase
-        showQRCode = false
-        mobileConnected = false
-        liveText = Self.defaultPrompt
-        state = "connecting"
-        // Only encode a mobile URL the phone can actually reach. Localhost won't
-        // resolve from a phone, so leave joinURL empty (spinner) until the
-        // watchdog writes demo-config.json with the ngrok tunnel URL.
-        joinURL = isPhoneReachable(mobileBase) ? mobileBase : ""
         installFrontmostTracker()
         installWakeObserver()
-        startConfigPolling()
-        connect()
-        // Surface the Accessibility prompt from the app itself so the user isn't
-        // left hunting in System Settings. Auto-paste (Cmd+V into the focused app)
-        // needs this permission. Shows the system dialog only if not yet granted;
-        // no-op once trusted.
-        _ = AccessibilityService.shared.requestIfNeeded()
+        updateBackend()
     }
 
     // The single highest-value fix for "dictation loads forever after the Mac has
@@ -172,65 +171,7 @@ final class WidgetStore: ObservableObject {
                 Self.log("system woke — rebuilding socket")
                 self.socket?.cancel()
                 self.socket = nil
-                self.connect()
-            }
-        }
-    }
-
-    // Launch at login so the global double-tap-⌃ shortcut is always live: the
-    // menu-bar app sits ready and the shortcut both "wakes" it and starts the
-    // mic. Idempotent; no-op if already enabled.
-    private func registerLoginItem() {
-        if #available(macOS 13.0, *) {
-            let svc = SMAppService.mainApp
-            guard svc.status != .enabled else { return }
-            do {
-                try svc.register()
-                Self.log("registered as login item")
-            } catch {
-                Self.log("login item register failed: \(error.localizedDescription)")
-            }
-        }
-    }
-
-    private func isPhoneReachable(_ url: String) -> Bool {
-        guard !url.isEmpty else { return false }
-        let lower = url.lowercased()
-        if lower.contains("localhost") || lower.contains("127.0.0.1") { return false }
-        return true
-    }
-
-    // Poll for demo-config.json. Watchdog writes this once ngrok comes up
-    // (~5-15s on a cold launch). When it appears, refresh joinURL + reconnect.
-    private func startConfigPolling() {
-        configPollTimer?.invalidate()
-        let started = Date()
-        configPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
-            Task { @MainActor in
-                guard let self = self else { timer.invalidate(); return }
-                if Date().timeIntervalSince(started) > 120 {
-                    timer.invalidate()
-                    self.configPollTimer = nil
-                    return
-                }
-                guard let fresh = AppConfigLoader.load() else { return }
-                let mobileChanged = fresh.mobileURL != self.mobileBaseURL
-                let backendChanged = fresh.backendURL != self.currentBackendBase
-                if !mobileChanged && !backendChanged { return }
-                Self.log("config updated mobile=\(fresh.mobileURL) backend=\(fresh.backendURL)")
-                self.config = fresh
-                self.mobileBaseURL = fresh.mobileURL
-                self.currentBackendBase = fresh.backendURL
-                self.joinURL = self.buildJoinURL(serverJoinURL: nil)
-                if backendChanged {
-                    self.socket?.cancel()
-                    self.socket = nil
-                    self.connect()
-                }
-                if self.isPhoneReachable(fresh.mobileURL) {
-                    timer.invalidate()
-                    self.configPollTimer = nil
-                }
+                self.updateBackend()
             }
         }
     }
@@ -253,61 +194,29 @@ final class WidgetStore: ObservableObject {
         }
     }
 
-    func presentPairingIfIdle() {
-        guard state != "receiving" else { return }
-        if liveText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || liveText == lastText {
-            liveText = Self.defaultPrompt
-        }
-    }
-
     func connect() {
         // Idempotent: if a healthy socket already exists, keep using it.
         if let s = socket, s.state == .running {
             Self.log("connect skipped: socket already running")
             return
         }
-        config = AppConfigLoader.load()
-        let backendBase = config?.backendURL
-            ?? ProcessInfo.processInfo.environment["AIR_PROMPT_BACKEND_URL"]
-            ?? AppConfig.backendBaseURL
-        currentBackendBase = backendBase
-        let mobileBase = config?.mobileURL
-            ?? ProcessInfo.processInfo.environment["AIR_PROMPT_MOBILE_URL"]
-            ?? ""
-        mobileBaseURL = mobileBase
-        if joinURL.contains("localhost") || joinURL.isEmpty {
-            joinURL = isPhoneReachable(mobileBase) ? mobileBase : ""
-        }
+        retry?.invalidate()
+        retry = nil
+        keepaliveTimer?.invalidate()
+        backendReady = false
+        let backendBase = AppConfig.backendBaseURL
         let wsBase = backendBase.replacingOccurrences(of: "http", with: "ws", options: .anchored, range: nil)
         guard let url = URL(string: "\(wsBase)/ws") else { return }
         Self.log("connecting to \(url.absoluteString)")
         socket?.cancel()
         socket = URLSession.shared.webSocketTask(with: url)
         socket?.resume()
-        // Optimistic proof-of-life: a brand-new task hasn't received a frame yet,
-        // so without this a dictation in the first keepalive window would be judged
-        // stale and trigger a redundant reconnect. session_created/pong refresh it.
-        lastRecvAt = ProcessInfo.processInfo.systemUptime
+        lastRecvAt = 0
 
         // v2 protocol: send hello, then create_session. No token — backend treats
         // every Mac hello as the fixed local user.
-        let hello: [String: Any] = [
-            "type": "hello",
-            "protocolVersion": "2",
-            "device": "mac"
-        ]
-        if let data = try? JSONSerialization.data(withJSONObject: hello) {
-            self.socket?.send(.string(String(data: data, encoding: .utf8) ?? "")) { _ in }
-        }
-
-        let createMsg: [String: Any] = [
-            "type": "create_session",
-            "protocolVersion": "2"
-        ]
-        if let data = try? JSONSerialization.data(withJSONObject: createMsg) {
-            self.socket?.send(.string(String(data: data, encoding: .utf8) ?? "")) { _ in }
-        }
-
+        send(["type": "hello", "protocolVersion": "2", "device": "mac"])
+        send(["type": "create_session", "protocolVersion": "2"])
         state = "idle"
         receive()
         startKeepalive()
@@ -316,56 +225,45 @@ final class WidgetStore: ObservableObject {
     private var keepaliveTimer: Timer?
 
     private func startKeepalive() {
-        keepaliveTimer?.invalidate()
-        // 12s: tighter than before. URLSession does NOT send WS protocol pings
-        // automatically, so we drive both a native ping (detects dead TCP fast)
-        // and an app-level ping (so the server sees activity).
-        keepaliveTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self = self else { return }
-                if self.socket?.state == .running {
-                    // Native WebSocket ping — if it errors, the underlying connection is dead.
-                    self.socket?.sendPing { [weak self] err in
-                        if let err = err {
-                            Task { @MainActor in
-                                guard let self = self else { return }
-                                Self.log("sendPing failed: \(err.localizedDescription) — reconnecting")
-                                self.socket?.cancel()
-                                self.socket = nil
-                                self.connect()
-                            }
-                        }
-                    }
-                    let ping: [String: Any] = ["type": "ping", "protocolVersion": "2", "ts": Int(Date().timeIntervalSince1970 * 1000)]
-                    if let data = try? JSONSerialization.data(withJSONObject: ping),
-                       let str = String(data: data, encoding: .utf8) {
-                        self.socket?.send(.string(str)) { _ in }
-                    }
-                } else {
-                    Self.log("keepalive: socket dead, reconnecting")
+        // The protocol pong proves liveness and refreshes the session TTL. A
+        // second native ping would just duplicate traffic on the same socket.
+        keepaliveTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.socketHealthy && !self.isProcessing {
+                    self.socket?.cancel()
+                    self.socket = nil
                     self.connect()
+                    return
                 }
+                self.send(["type": "ping", "protocolVersion": "2", "ts": Int(Date().timeIntervalSince1970 * 1000)])
             }
+        }
+        keepaliveTimer?.tolerance = 0.5
+    }
+
+    private func scheduleReconnect() {
+        backendReady = false
+        keepaliveTimer?.invalidate()
+        socket = nil
+        retry?.invalidate()
+        retry = Timer.scheduledTimer(withTimeInterval: reconnectDelay.next(), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.connect() }
         }
     }
 
     func pasteLast() { pasteText(lastText) }        // AI-cleaned
-    func pasteRaw() { pasteText(lastRawText) }      // raw transcript
+    func pasteRaw() {
+        cancelLocalCleanup()
+        pasteText(lastRawText)
+    }
 
     private func pasteText(_ text: String) {
         guard !text.isEmpty else { return }
         AccessibilityService.shared.copy(text)
         let ok = attemptPaste()
         state = ok ? "ready" : "clipboard"
-    }
-
-    func copyShareLink() {
-        guard !joinURL.isEmpty else { return }
-        DemoControl.copy(joinURL)
-        copiedShareLink = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            self.copiedShareLink = false
-        }
+        cleanupNotice = ok ? nil : "Text copied. Allow Accessibility for automatic paste."
     }
 
     func stopDemo() {
@@ -382,34 +280,9 @@ final class WidgetStore: ObservableObject {
         }
     }
 
-    private func buildJoinURL(serverJoinURL: String?) -> String {
-        // Personal-project flow: QR encodes just the bare tunnel URL. Phone hits
-        // `/api/active-session` on load to grab the current pair token, so one
-        // bookmarked URL works as long as the Mac widget is open. If we have a
-        // server-supplied joinURL we strip the query string and keep the origin.
-        if let s = serverJoinURL, !s.isEmpty, let u = URL(string: s) {
-            return "\(u.scheme ?? "https")://\(u.host ?? "")"
-        }
-        let base = mobileBaseURL
-        // Trim trailing slash for a cleaner-looking QR target.
-        return base.hasSuffix("/") ? String(base.dropLast()) : base
-    }
-
-    func revealQRCode() {
-        showQRCode = true
-    }
-
-    func hideQRCode() {
-        showQRCode = false
-    }
-
-    func toggleQRCode() {
-        showQRCode.toggle()
-    }
-
     func toggleRecording() {
         Self.log("toggleRecording called, isRecording=\(isRecording)")
-        if isRecording {
+        if isRecording || startingRecording {
             stopRecording()
         } else {
             startRecording()
@@ -418,17 +291,11 @@ final class WidgetStore: ObservableObject {
 
     private var previousApp: NSRunningApplication?
 
-    private static func log(_ msg: String) {
-        let line = "\(Date()) \(msg)\n"
-        if let data = line.data(using: .utf8) {
-            if let handle = try? FileHandle(forWritingTo: URL(fileURLWithPath: "/tmp/airprompt.log")) {
-                handle.seekToEndOfFile()
-                handle.write(data)
-                try? handle.close()
-            } else {
-                try? data.write(to: URL(fileURLWithPath: "/tmp/airprompt.log"))
-            }
-        }
+    private nonisolated static func log(_ msg: @autoclosure () -> String) {
+        #if DEBUG
+        let message = msg()
+        Logger(subsystem: "com.airprompt.widget", category: "dictation").debug("\(message, privacy: .private)")
+        #endif
     }
 
     func startRecording() {
@@ -437,8 +304,8 @@ final class WidgetStore: ObservableObject {
             Self.log("startRecording dedup: isRecording=\(isRecording) startingRecording=\(startingRecording)")
             return
         }
+        cleanupNotice = nil
         Self.log("startRecording called")
-        showQRCode = false
         // Capture the frontmost non-widget app so we can restore focus before paste.
         if let front = NSWorkspace.shared.frontmostApplication,
            front.bundleIdentifier != "com.airprompt.widget" {
@@ -451,8 +318,7 @@ final class WidgetStore: ObservableObject {
             let status = await Self.requestSpeechAuth()
             Self.log("speech auth status = \(status.rawValue)")
             guard status == .authorized else {
-                self.micPermissionDenied = true
-                self.liveText = "Enable Speech Recognition in System Settings > Privacy."
+                self.cleanupNotice = "Enable Speech Recognition in System Settings > Privacy."
                 return
             }
             let micOK: Bool
@@ -462,8 +328,7 @@ final class WidgetStore: ObservableObject {
             default: micOK = false
             }
             guard micOK else {
-                self.micPermissionDenied = true
-                self.liveText = "Enable mic in System Settings > Privacy."
+                self.cleanupNotice = "Enable mic in System Settings > Privacy."
                 return
             }
             // Permission may have just been granted; the monitor that tried to
@@ -553,6 +418,7 @@ final class WidgetStore: ObservableObject {
     }
 
     private func beginRecognition() {
+        cancelLocalCleanup()
         Self.log("beginRecognition")
         // Try current locale first (handles en-IN, etc.), fall back to en-US.
         let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
@@ -571,6 +437,7 @@ final class WidgetStore: ObservableObject {
         }
         self.speechRecognizer = recognizer
 
+        recognitionGeneration += 1
         recognitionTask?.cancel()
         recognitionTask = nil
 
@@ -579,7 +446,6 @@ final class WidgetStore: ObservableObject {
         request.taskHint = .dictation
         // Let Apple pick on-device vs server. Forcing on-device fails if the model
         // isn't downloaded for the user's locale.
-        self.recognitionRequest = request
 
         // Fresh engine each cycle — see audioEngine declaration for rationale.
         audioEngine = AVAudioEngine()
@@ -599,48 +465,9 @@ final class WidgetStore: ObservableObject {
             return
         }
         inputNode.removeTap(onBus: 0)
-        let speechThreshold: Float = 0.006
-        firstBufferReceived = false
-        tapBufferCount = 0
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.tapBufferCount += 1
-            self?.recognitionRequest?.append(buffer)
-            let bufN = self?.tapBufferCount ?? 0
-            if bufN == 1 {
-                // First buffer arrived — but DON'T disarm the watchdog here. A
-                // stalled input delivers exactly one (zero) buffer then nothing
-                // (the "works once per launch" bug); let the watchdog confirm
-                // sustained flow at 800ms before trusting the engine.
-                DispatchQueue.main.async { [weak self] in
-                    self?.firstBufferReceived = true
-                }
-            }
-            // Voice activity detection: compute RMS + peak of this buffer; treat
-            // either above threshold as "currently speaking". Hangover timer
-            // clears the flag 0.35s after silence.
-            var rms: Float = 0
-            var peak: Float = 0
-            if let channelData = buffer.floatChannelData?[0] {
-                let frames = Int(buffer.frameLength)
-                if frames > 0 {
-                    var sum: Float = 0
-                    for i in 0..<frames {
-                        let s = channelData[i]
-                        sum += s * s
-                        let absS = abs(s)
-                        if absS > peak { peak = absS }
-                    }
-                    rms = sqrt(sum / Float(frames))
-                    if rms > speechThreshold || peak > speechThreshold * 3 {
-                        DispatchQueue.main.async { [weak self] in
-                            self?.markSpeechDetected()
-                        }
-                    }
-                }
-            }
-            if bufN == 1 || bufN % 25 == 0 {
-                Self.log("tap #\(bufN), frames=\(buffer.frameLength), rms=\(String(format: "%.6f", rms)), peak=\(String(format: "%.6f", peak))")
-            }
+        audioTap.start(request)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [audioTap] buffer, _ in
+            audioTap.append(buffer)
         }
 
         audioEngine.prepare()
@@ -650,6 +477,7 @@ final class WidgetStore: ObservableObject {
             state = "error"
             liveText = "Mic error: \(error.localizedDescription)"
             inputNode.removeTap(onBus: 0)
+            audioTap.finish()
             return
         }
 
@@ -660,8 +488,7 @@ final class WidgetStore: ObservableObject {
         guard audioEngine.isRunning else {
             Self.log("engine isRunning=false right after start() (format=\(format)) — recovering")
             inputNode.removeTap(onBus: 0)
-            recognitionRequest?.endAudio()
-            recognitionRequest = nil
+            audioTap.finish()
             recoverEngine(reason: "isRunning=false after start")
             return
         }
@@ -692,9 +519,9 @@ final class WidgetStore: ObservableObject {
                 // than 3 by 800ms means the input stalled (start() succeeded,
                 // isRunning=true, but the HAL feeds one zero buffer then nothing) —
                 // recover instead of leaving the user a dead "Listening…".
-                if self.tapBufferCount < 3 {
-                    Self.log("WATCHDOG: input stalled — \(self.tapBufferCount) buffer(s) in 800ms (engine.isRunning=\(self.audioEngine.isRunning))")
-                    self.recoverEngine(reason: "input stalled (\(self.tapBufferCount) buffers/800ms)")
+                if self.audioTap.count < 3 {
+                    Self.log("WATCHDOG: input stalled — \(self.audioTap.count) buffer(s) in 800ms (engine.isRunning=\(self.audioEngine.isRunning))")
+                    self.recoverEngine(reason: "input stalled (\(self.audioTap.count) buffers/800ms)")
                 } else {
                     self.recoveryAttempts = 0
                 }
@@ -728,16 +555,17 @@ final class WidgetStore: ObservableObject {
         // settle delay below; otherwise the rebuilt engine re-binds the occupied
         // input and stalls again.
         audioEngine = AVAudioEngine()
+        recognitionGeneration += 1
         recognitionTask?.cancel()
         recognitionTask = nil
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
+        audioTap.finish()
         isRecording = false
+        let recovery = recognitionGeneration
         // Bluetooth headsets need ~1s to renegotiate from A2DP (output-only,
         // 44100) to HFP (mic, 16000) when input is requested; 0.3s rebuilt before
         // the switch finished and re-hit A2DP. Wait long enough for HFP to engage.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self else { return }
+            guard let self, recovery == self.recognitionGeneration, !self.isRecording else { return }
             // The user may have released the button during the settle delay.
             guard self.wantsToRecord else {
                 Self.log("WATCHDOG: recovery aborted — user released during settle delay")
@@ -749,21 +577,18 @@ final class WidgetStore: ObservableObject {
     }
 
     private func startRecognitionTask(recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest) {
+        recognitionGeneration += 1
+        let generation = recognitionGeneration
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
-            let errMsg = error?.localizedDescription
-            let errDomain = (error as NSError?)?.domain ?? ""
-            let errCode = (error as NSError?)?.code ?? 0
-            Self.log("recognitionTask callback: text=\(text ?? "nil"), isFinal=\(isFinal), err=\(errMsg ?? "nil") [\(errDomain) \(errCode)]")
             let nsError = error as NSError?
-            // Only dictation-disabled and service-unreachable are fatal. Apple
-            // ends a recognition task with RECOVERABLE codes on a silence gap or
+            // Apple ends a recognition task with RECOVERABLE codes on a silence gap or
             // internal cancellation — most commonly "No speech detected" (1110)
             // the moment the user pauses. Treating those as fatal (the old
             // behavior) tore the whole session down on the first pause: the audio
-            // engine stopped, the tap stopped feeding `markSpeechDetected` (frozen
-            // waveform), and only the pre-pause segment in committedText survived.
+            // engine stopped, the waveform froze,
+            // and only the pre-pause segment in committedText survived.
             // Recoverable errors must restart the task, not finalize.
             let fatalMessage: String? = {
                 guard let e = nsError else { return nil }
@@ -785,7 +610,7 @@ final class WidgetStore: ObservableObject {
             let taskEnded = isFinal || nsError != nil
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self = self else { return }
+                    guard let self, self.recognitionGeneration == generation else { return }
                     if let fatalMessage = fatalMessage {
                         self.liveText = fatalMessage
                         self.finalizeRecording()
@@ -817,7 +642,6 @@ final class WidgetStore: ObservableObject {
                             self.restartRecognitionTask()
                         }
                     }
-                    _ = errMsg; _ = errDomain; _ = errCode
                 }
             }
         }
@@ -828,12 +652,13 @@ final class WidgetStore: ObservableObject {
     // audio engine + tap stay running so we don't drop any frames.
     private func restartRecognitionTask() {
         guard isRecording, let recognizer = speechRecognizer else { return }
+        recognitionGeneration += 1
         recognitionTask?.cancel()
         recognitionTask = nil
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        recognitionRequest = request
+        audioTap.replace(request)
         startRecognitionTask(recognizer: recognizer, request: request)
     }
 
@@ -842,7 +667,7 @@ final class WidgetStore: ObservableObject {
         guard isRecording else { return }
         userStoppedRecording = true
         audioEngine.stop()
-        recognitionRequest?.endAudio()
+        audioTap.finish()
         isRecording = false
         // Recognition task will fire final result, then finalizeRecording.
     }
@@ -858,18 +683,14 @@ final class WidgetStore: ObservableObject {
         // one zero buffer then silence — the "mic works only once per launch" bug.
         // Swapping in a fresh idle engine forces the old one's HAL teardown now.
         audioEngine = AVAudioEngine()
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
+        audioTap.finish()
+        recognitionGeneration += 1
         recognitionTask?.finish()
         recognitionTask = nil
         isRecording = false
-        speechHangoverTimer?.invalidate()
-        speechHangoverTimer = nil
-        isSpeaking = false
         bufferWatchdog?.invalidate()
         bufferWatchdog = nil
         recoveryAttempts = 0
-        firstBufferReceived = false
         lastFinalizeTime = ProcessInfo.processInfo.systemUptime
         if state == "receiving" { state = "idle" }
         Self.log("recording finalized")
@@ -882,6 +703,7 @@ final class WidgetStore: ObservableObject {
             Task { @MainActor in
                 guard let self, self.isProcessing else { return }
                 Self.log("processing watchdog fired — no final within \(Int(Self.processingTimeout))s")
+                self.pendingTranscript = nil
                 self.processingWatchdog = nil
                 self.isProcessing = false
                 self.state = "error"
@@ -899,24 +721,41 @@ final class WidgetStore: ObservableObject {
         isProcessing = false
     }
 
-    private func markSpeechDetected() {
-        lastSpeechTime = ProcessInfo.processInfo.systemUptime
-        if !isSpeaking { isSpeaking = true }
-        if speechHangoverTimer == nil {
-            let timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                if !self.isRecording {
-                    self.isSpeaking = false
-                    self.speechHangoverTimer?.invalidate()
-                    self.speechHangoverTimer = nil
+    func cancelLocalCleanup() {
+        guard let cleanupTask else { return }
+        cleanupTask.cancel()
+        self.cleanupTask = nil
+        endProcessing()
+    }
+
+    private func cleanWithChatGPT(_ transcript: String) {
+        cancelLocalCleanup()
+        processingWatchdog?.invalidate()
+        isProcessing = true
+        let target = previousApp?.processIdentifier
+        let clipboard = NSPasteboard.general.changeCount
+        cleanupTask = Task { [weak self] in
+            do {
+                let result = try await ChatGPTCleaner().clean(transcript)
+                guard let self, !Task.isCancelled else { return }
+                self.cleanupTask = nil
+                self.endProcessing()
+                self.lastText = result
+                self.triggerCleanGlow()
+                // A user may switch tasks or copy something during a slow cleanup.
+                // Keep the result on the AI button without disturbing their new work.
+                guard NSPasteboard.general.changeCount == clipboard,
+                      target == self.previousApp?.processIdentifier else {
+                    self.cleanupNotice = "Cleaned text ready on the sparkle button."
                     return
                 }
-                if ProcessInfo.processInfo.systemUptime - self.lastSpeechTime > 0.35 {
-                    self.isSpeaking = false
-                }
+                self.pasteText(result)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.cleanupTask = nil
+                self.endProcessing()
+                self.cleanupNotice = ((error as? ChatGPTCleaner.Failure) ?? .failed).message
             }
-            RunLoop.main.add(timer, forMode: .common)
-            speechHangoverTimer = timer
         }
     }
 
@@ -930,7 +769,13 @@ final class WidgetStore: ObservableObject {
         // lastText is left empty on purpose — it stays cleared until the AI-cleaned
         // `final` arrives (or a fallback fills it from lastRawText), so the AI-copy
         // button doesn't activate while the spinner is still running.
+        lastText = ""
         self.lastRawText = trimmed
+        cleanupNotice = nil
+        if useChatGPT {
+            cleanWithChatGPT(trimmed)
+            return
+        }
         // Widget-mic path: backend doesn't emit `state: processing` for already-
         // finalized transcripts, so drive the SnakeBorder locally until `final`.
         self.beginProcessing()
@@ -948,15 +793,6 @@ final class WidgetStore: ObservableObject {
         socket?.cancel()
         socket = nil
         connect()
-        // Backstop: if session_created is slow (Fly cold start), send anyway after a
-        // few seconds — URLSession buffers until the socket opens. Guarded so this and
-        // the session_created flush can't both fire (both run on the MainActor).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            guard let self, let pending = self.pendingTranscript else { return }
-            self.pendingTranscript = nil
-            Self.log("pendingTranscript backstop flush (no session_created within 3s)")
-            self.dispatchTranscript(pending)
-        }
     }
 
     private func dispatchTranscript(_ trimmed: String) {
@@ -999,20 +835,14 @@ final class WidgetStore: ObservableObject {
     }
 
     private func receive() {
-        socket?.receive { [weak self] result in
+        guard let source = socket else { return }
+        source.receive { [weak self, weak source] result in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, let source, source === self.socket else { return }
                 switch result {
                 case .failure(let err):
                     Self.log("receive failure: \(err.localizedDescription)")
-                    // Guard against the cancelled-by-newer-connect() race by checking socket state.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                        guard let self = self else { return }
-                        Task { @MainActor in
-                            if self.socket?.state == .running { return }
-                            self.connect()
-                        }
-                    }
+                    self.scheduleReconnect()
                 case .success(let message):
                     if case let .string(text) = message {
                         self.handle(text: text)
@@ -1024,72 +854,42 @@ final class WidgetStore: ObservableObject {
     }
 
     private func handle(text: String) {
-        Self.log("WS recv: \(text.prefix(200))")
         guard let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else { return }
         // Any inbound frame (pong included) is proof the socket is alive.
         self.lastRecvAt = ProcessInfo.processInfo.systemUptime
         switch type {
-        case "session_created":
-            if let sessionId = json["sessionId"] as? String {
-                self.sessionId = sessionId
-            }
-            if let pt = json["pairToken"] as? String {
-                self.pairToken = pt
-            }
-            self.joinURL = self.buildJoinURL(serverJoinURL: json["joinUrl"] as? String)
-            // A transcript that arrived while the socket was being rebuilt is held
-            // until the fresh session is confirmed; send it now.
-            self.flushPendingTranscript()
-        case "session":
-            if let sessionId = json["sessionId"] as? String {
-                self.sessionId = sessionId
-            }
-            if let pt = json["pairToken"] as? String {
-                self.pairToken = pt
-            }
-            self.joinURL = self.buildJoinURL(serverJoinURL: json["joinUrl"] as? String)
-            self.flushPendingTranscript()
+        case "session_created", "session":
+            backendReady = true
+            reconnectDelay.reset()
+            flushPendingTranscript()
         case "paired":
-            let connected = json["peerConnected"] as? Bool ?? false
-            self.mobileConnected = connected
-            if connected {
-                self.showQRCode = false
-            }
-            if !connected {
-                self.state = "ready"
-            }
-            if connected, self.state != "error" {
-                self.state = "ready"
-            }
+            if state != "error" { state = "ready" }
         case "state":
+            guard cleanupTask == nil else { return }
             let newState = json["value"] as? String ?? self.state
             self.state = newState
-            if newState == "receiving" {
-                self.showQRCode = false
-            }
             if newState == "processing" {
                 self.beginProcessing()
-                self.showQRCode = false
             } else {
                 self.endProcessing()
             }
         case "partial":
             self.liveText = json["text"] as? String ?? self.liveText
-            self.showQRCode = false
         case "error":
+            guard cleanupTask == nil else { return }
             self.state = "error"
             self.endProcessing()
             let message = json["message"] as? String ?? ""
             self.liveText = message.isEmpty ? self.liveText : message
         case "final":
+            cancelLocalCleanup()
             let rawValue = json["text"] as? String ?? ""
             // Fallback (empty/failed cleanup): use the raw transcript so AI-copy
             // and auto-paste still land usable text.
             let value = rawValue.isEmpty ? self.lastRawText : rawValue
             let replayed = json["replayed"] as? Bool ?? false
-            Self.log("final handler: text=\(value.prefix(80)), replayed=\(replayed)")
             self.endProcessing()
             if replayed {
                 self.lastText = value
@@ -1097,9 +897,7 @@ final class WidgetStore: ObservableObject {
             } else {
                 self.liveText = value
                 self.lastText = value
-                self.showQRCode = false
                 AccessibilityService.shared.copy(value)
-                Self.log("clipboard now contains: \(NSPasteboard.general.string(forType: .string)?.prefix(80) ?? "?")")
                 self.state = attemptPaste() ? "ready" : "clipboard"
                 self.triggerCleanGlow()
             }
@@ -1136,15 +934,4 @@ final class WidgetStore: ObservableObject {
         return true
     }
 
-}
-
-enum QRCode {
-    static func make(from text: String) -> NSImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)) else { return nil }
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(output, from: output.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: 200, height: 200))
-    }
 }

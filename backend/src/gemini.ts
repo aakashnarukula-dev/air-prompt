@@ -30,10 +30,10 @@ export interface CleanerOptions {
   // Hard stop per attempt. After an idle stretch the first request can stall
   // (stale keep-alive socket, slow DNS, a Gemini hiccup) with no natural bound —
   // Node's fetch default is 300s. Without this the Mac sits on its processing
-  // spinner forever (no `final` arrives) and only the 30s client watchdog rescues
+  // spinner forever (no `final` arrives) and only the 13s client watchdog rescues
   // it into a raw paste. Aborting fast lets the retry run on a fresh connection.
   timeoutMs?: number;
-  // Overall ceiling across all attempts. Must stay under the Mac's 30s processing
+  // Overall ceiling across all attempts. Must stay under the Mac's 13s processing
   // watchdog so the cleaner always resolves (cleaned or thrown) before the client
   // gives up — otherwise a slow `final` lands on a socket the Mac already replaced.
   totalBudgetMs?: number;
@@ -48,8 +48,8 @@ export class CleanerError extends Error {
 export function createCleaner(opts: CleanerOptions) {
   const fetchFn = opts.fetch ?? fetch;
   const retries = opts.retries ?? 2;
-  const timeoutMs = opts.timeoutMs ?? 9000;
-  const totalBudgetMs = opts.totalBudgetMs ?? 22000;
+  const timeoutMs = opts.timeoutMs ?? 5000;
+  const totalBudgetMs = opts.totalBudgetMs ?? 11000;
   return async function clean(rawText: string): Promise<CleanResult> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${opts.model}:generateContent?key=${opts.apiKey}`;
     const body = {
@@ -73,7 +73,7 @@ export function createCleaner(opts: CleanerOptions) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(Math.min(timeoutMs, totalBudgetMs)),
         });
         const fetchMs = Math.round(performance.now() - attemptStart);
         console.log(JSON.stringify({ level: "info", msg: "gemini fetch", attempt, fetchMs, status: res.status, model: opts.model }));

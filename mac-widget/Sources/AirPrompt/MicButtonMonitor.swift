@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreAudio
 import Foundation
+import os
 
 // Watches the default audio input continuously and fires onPress / onRelease
 // when the audio signal crosses a noise-floor threshold. This is how we detect
@@ -8,7 +9,7 @@ import Foundation
 // physically interrupts the analog signal, so the only observable change is
 // "audio appears" vs "audio is flat zero".
 final class MicButtonMonitor {
-    private let engine = AVAudioEngine()
+    private lazy var engine = AVAudioEngine()
     private let onPress: () -> Void
     private let onRelease: () -> Void
 
@@ -171,16 +172,10 @@ final class MicButtonMonitor {
         return name?.takeRetainedValue() as String?
     }
 
-    private static func log(_ msg: String) {
-        let line = "\(Date()) MicButtonMonitor: \(msg)\n"
-        guard let data = line.data(using: .utf8) else { return }
-        let url = URL(fileURLWithPath: "/tmp/airprompt.log")
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            try? handle.close()
-        } else {
-            try? data.write(to: url)
-        }
+    private static func log(_ msg: @autoclosure () -> String) {
+        #if DEBUG
+        let message = msg()
+        Logger(subsystem: "com.airprompt.widget", category: "audio").debug("\(message, privacy: .private)")
+        #endif
     }
 }

@@ -9,6 +9,7 @@ let package = Package(
         .executable(name: "AirPromptLauncher", targets: ["AirPromptLauncher"])
     ],
     targets: [
+        .testTarget(name: "AirPromptTests", dependencies: ["AirPrompt"]),
         .executableTarget(
             name: "AirPrompt",
             path: "Sources/AirPrompt",

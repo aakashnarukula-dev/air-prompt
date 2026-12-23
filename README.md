@@ -5,78 +5,61 @@
 <h1 align="center">Air Prompt</h1>
 
 <p align="center">
-  <b>Speak on your phone. Cleaned text pastes on your Mac.</b><br>
-  On-device speech recognition · AI cleanup · QR pairing · auto-paste.
+  <b>Dictate on your Mac. Paste the cleaned text into your active app.</b>
 </p>
 
-<p align="center">
-  <img src="assets/walkthrough/00-hero.png" alt="Air Prompt hero">
-</p>
-
----
-
-## What it is
-
-A cross-device dictation tool. Hold a button on your phone, speak, and the cleaned transcription appears in whichever Mac app has focus — email, Slack, code editor.
-
-The phone streams microphone audio to the Node backend, which sends it to
-Deepgram for transcription. Prompt mode also sends the transcript to Gemini
-for cleanup. The Mac widget receives the resulting text.
-
-## How it works
-
-Install the backend and PWA dependencies with `npm ci` in each folder to use the updated WebSocket and build packages.
-
-1. Open the menu-bar widget on your Mac.
-2. Tap the QR icon — the widget shows a pairing QR.
-3. Scan it with your phone. The PWA opens.
-4. Press and hold **Hold to talk**. Speak. Release.
-5. Cleaned text auto-pastes into whichever Mac app was focused.
-
-If a pairing session expires, scan a new QR code to reconnect the phone.
-
-<p align="center">
-  <img src="assets/walkthrough/07-prompt-vs-raw.png" alt="Raw vs Prompt mode">
-</p>
+Air Prompt is a native SwiftUI menu-bar app with a floating, draggable window.
+Mac dictation uses Apple Speech, which may process audio on the device or on Apple servers.
+The default cleanup model is **GPT-6.3 Astra** through the locally installed Codex CLI
+signed in with ChatGPT. The CLI runs only when a dictation finishes. It receives text,
+never microphone audio. Each cleanup counts toward the signed-in plan's Codex usage.
 
 ## Install on a fresh Mac
 
-**Double-click `Setup.command` at the repo root.** It installs Xcode CLI tools, Homebrew, Node, ngrok, configures your shared ngrok authtoken, writes `backend/.env`, sets up a stable codesign identity, installs npm deps, builds the mobile PWA, builds the Mac widget + launcher, and starts the demo.
+For Mac-only use, install the standalone Apple Command Line Tools and a current
+[Codex CLI](https://developers.openai.com/codex/cli/). Sign in with ChatGPT using
+`codex login`. Confirm that `codex login status` shows ChatGPT and that your plan
+has access to `gpt-6.3-astra`. Build the release widget from the repository root.
 
-Re-running is safe — every step is idempotent.
+```bash
+./.airprompt/build-widget-app.sh
+open "Air Prompt.app"
+```
 
-On first record, macOS will ask for Microphone, Speech Recognition, Accessibility, and Dictation permissions. Grant them in System Settings.
+You can move the resulting app into Applications. The standalone widget needs
+macOS 14 or later. It works without Node, ngrok, Gemini or Deepgram credentials.
+The CLI must be installed in `~/.local/bin`, a standard Homebrew bin directory or
+the Codex app's Resources directory.
 
 ## Daily use
 
-After setup, just double-click **`Air Prompt.app`** (or `Launch Air Prompt.command`) to start the backend, ngrok tunnel, and menu-bar widget.
+1. Drag the six dots to position the widget. It remembers a location per display.
+2. Click the waveform to start and stop, or double-tap Control. Grant Microphone and
+   Speech Recognition when asked. Enable Dictation in System Settings if needed.
+3. Allow Accessibility for auto-paste. The waveform menu has an **Enable Auto-Paste**
+   command when permission is missing. The sparkle button pastes cleaned text and
+   the plain clipboard pastes raw text.
+4. If cleanup fails, the raw transcript stays on the clipboard. Hover over an orange
+   waveform for details. Air Prompt never falls back to a paid API key. If you change
+   apps or copy something during cleanup, use the sparkle button to paste the result.
+5. The red close button hides the widget. Left-click the menu-bar waveform to reopen.
+   Right-click it to choose the cleanup provider, opt into login startup or quit.
 
-The widget triggers recording on **long-press Control** (held ~0.6 s) or via its menu-bar toolbar.
+## Optional phone and server setup
 
-## Architecture
+**Setup.command** installs and builds the phone demo, Node backend, ngrok tunnel,
+launcher and separate widget. It prompts for service credentials. The demo launcher
+and the standalone build both use the repository root's `Air Prompt.app` name.
+The launcher opens its client from `.airprompt/Air Prompt Widget.app`.
 
-```
-phone PWA              mac widget
-(Deepgram audio       (SwiftUI, AX paste)
- stream over WS)             │
-     │                       │
-     └────── WebSocket ──────┘
-                  │
-         ┌────────┴────────┐
-         │ local Node      │
-         │ backend (:8787) │
-         └────────┬────────┘
-                  │
-        ┌─────────┼──────────┐
-        │                    │
-   Gemini API           Deepgram
-   (cleanup,             (speech-to-text)
-    prompt mode)
-```
+For phone pairing, enable **Connect Phone Backend** on the Mac and open the configured
+tunnel URL on your phone. Keep the URL private. Anyone who can reach this single-user
+server can request the active session. Sessions expire after 30 minutes without activity.
 
-- **No auth.** Single-user; the ngrok tunnel URL is the secret.
-- **No DB.** Sessions are in-memory with a 30-minute idle TTL.
-- **Local only.** Everything runs on the Mac that opens the widget.
+Phone audio goes to Deepgram (default `nova-3`). Phone Prompt mode uses Gemini
+(default `gemini-2.5-flash-lite`). Phone requests never invoke the Mac's Codex CLI.
+Unchecking **Use ChatGPT for Mac Dictation** also routes Mac transcripts through the
+configured Gemini backend. The backend requires both service keys in `backend/.env`.
 
 ## Repo layout
 
@@ -87,7 +70,7 @@ phone PWA              mac widget
 - `.airprompt/` — bootstrap scripts (start-demo, watchdog, build, signing)
 - `Setup.command` — one-click setup for a fresh Mac
 
-## Prerequisites (handled by Setup.command)
+## Phone demo prerequisites (handled by Setup.command)
 
 - macOS 14+
 - Xcode Command Line Tools
@@ -112,6 +95,9 @@ cd mac-widget && swift run AirPrompt
 
 ```bash
 cd backend && npm test
+cd ../mac-widget && swift test
+# Optional live test consumes signed-in ChatGPT usage
+AIR_PROMPT_LIVE_TEST=1 swift test --filter liveSubscriptionCleanup
 ```
 
 ## License

@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Air Prompt Widget</string>
+    <string>Air Prompt</string>
     <key>CFBundleExecutable</key>
     <string>AirPrompt</string>
     <key>CFBundleIconFile</key>
@@ -15,13 +15,13 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Air Prompt Widget</string>
+    <string>Air Prompt</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>2.0.1</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -29,8 +29,19 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Air Prompt transcribes your voice on-device to paste cleaned text into any app.</string>
+    <string>Air Prompt records your voice when you dictate.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Air Prompt uses on-device speech recognition to transcribe your voice privately.</string>
+    <string>Apple Speech transcribes your voice. Air Prompt sends the transcript to ChatGPT or your selected cleanup backend.</string>
+    <key>LSMultipleInstancesProhibited</key>
+    <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.airprompt.widget</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>airprompt</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>

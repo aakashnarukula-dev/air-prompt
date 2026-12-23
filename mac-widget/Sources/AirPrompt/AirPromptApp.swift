@@ -1,25 +1,60 @@
 import AppKit
 import SwiftUI
+import ServiceManagement
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Owned manually instead of via SwiftUI MenuBarExtra: SwiftUI does not
     // reliably tear down its NSStatusItem on quit, leaving a ghost icon in the
     // menu bar after the process is gone. We remove it ourselves on terminate.
     private var statusItem: NSStatusItem?
 
-    // Right-click menu (left-click opens the app directly instead). Rebuilt on
-    // every right-click so it reflects the CURRENT pill-window state. The two
-    // items are mutually exclusive: when the pill is open show only "Quit" (it
-    // closes the pill); when it's closed show only "Open App" (nothing to close,
-    // so "Quit" would be a no-op).
+    weak var store: WidgetStore?
+
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        if DemoControl.mainWindowIsOpen {
-            menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))
-        } else {
-            menu.addItem(NSMenuItem(title: "Open App", action: #selector(openApp), keyEquivalent: ""))
+        if let store {
+            if let notice = store.cleanupNotice {
+                menu.addItem(withTitle: notice, action: nil, keyEquivalent: "")
+            }
+            let title = store.useChatGPT ? "Mac dictation · ChatGPT (GPT-6.3 Astra)" : "Mac dictation · Gemini backend"
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            let chat = menu.addItem(withTitle: "Use ChatGPT for Mac Dictation", action: #selector(toggleCleanup), keyEquivalent: "")
+            chat.target = self
+            chat.state = store.useChatGPT ? .on : .off
+            let phone = menu.addItem(withTitle: "Connect Phone Backend", action: #selector(togglePhone), keyEquivalent: "")
+            phone.target = self
+            phone.state = store.phoneEnabled ? .on : .off
+            if store.phoneEnabled || !store.useChatGPT {
+                menu.addItem(withTitle: store.backendReady ? "Backend connected" : "Backend offline", action: nil, keyEquivalent: "")
+            }
         }
+        menu.addItem(.separator())
+        let open = DemoControl.mainWindowIsOpen
+        menu.addItem(withTitle: open ? "Hide Widget" : "Show Widget",
+                     action: open ? #selector(hideWidget) : #selector(openApp), keyEquivalent: "").target = self
+        if !AccessibilityService.shared.isTrusted() {
+            menu.addItem(withTitle: "Enable Auto-Paste…", action: #selector(requestPasteAccess), keyEquivalent: "").target = self
+        }
+        let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(withTitle: "Quit Air Prompt", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         return menu
+    }
+
+    @objc private func requestPasteAccess() { AccessibilityService.shared.requestIfNeeded() }
+    @objc private func toggleCleanup() { store?.useChatGPT.toggle() }
+    @objc private func togglePhone() { store?.phoneEnabled.toggle() }
+
+    @objc private func toggleLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() }
+            else { try service.register() }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 
     // Set by the SwiftUI scene so AppKit can reopen the (possibly closed) window.
@@ -31,8 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // lands in the field the user was using.
         NSApp.setActivationPolicy(.accessory)
         setupStatusItem()
-        // Make standalone launch (e.g. Finder double-click) actually work: kick off
-        // watchdog so backend + ngrok tunnel come up and write demo-config.json.
+        // Only the configured repo launcher supports the optional phone demo.
         DemoControl.startDemoIfNeeded()
     }
 
@@ -66,9 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openMainWindow?()
     }
 
-    // "Quit" no longer terminates the process — it just closes the pill window
-    // (like the ✕ button) so the app stays resident and the menu-bar icon remains.
-    @objc private func quit() {
+    @objc private func hideWidget() {
         DemoControl.closeMainWindow()
     }
 
@@ -77,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        store?.cancelLocalCleanup()
         // Guarantees the menu bar icon disappears the instant the app quits.
         if let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
@@ -93,7 +126,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct AirPromptApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = WidgetStore()
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         // Single-instance Window (NOT WindowGroup): WindowGroup lets each app
@@ -103,11 +135,9 @@ struct AirPromptApp: App {
             WidgetView()
                 .environmentObject(store)
                 .background(WindowOpenRegistrar(delegate: delegate))
-                .onAppear { store.bootstrap() }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active {
-                        store.presentPairingIfIdle()
-                    }
+                .onAppear {
+                    delegate.store = store
+                    store.bootstrap()
                 }
                 // airprompt://record — opened by a macOS Shortcut bound to a
                 // global combo (e.g. ⌃⌥Space). Launches the app from a fully-quit

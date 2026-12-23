@@ -1,7 +1,6 @@
 import Foundation
 
 struct AppConfig: Decodable {
-    let mobileURL: String
     let backendURL: String
 
     static var backendBaseURL: String {

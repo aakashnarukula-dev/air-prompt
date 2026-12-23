@@ -26,7 +26,9 @@ fi
 mkdir -p "$RUN_DIR"
 if [[ -f "$RUN_DIR/watchdog.pid" ]]; then
   prev="$(cat "$RUN_DIR/watchdog.pid" 2>/dev/null || true)"
-  [[ -n "$prev" && "$prev" != "$$" ]] && /bin/ps -p "$prev" >/dev/null 2>&1 && /bin/kill "$prev" 2>/dev/null || true
+  if [[ "$prev" =~ ^[0-9]+$ && "$prev" != "$$" && "$(ps -p "$prev" -o command=)" == *"$ROOT/.airprompt/watchdog.sh"* ]]; then
+    exit 0
+  fi
 fi
 echo $$ > "$RUN_DIR/watchdog.pid"
 
@@ -35,20 +37,20 @@ ngrok_alive() { /usr/bin/pgrep -f "ngrok http 8787 --domain=$NGROK_DOMAIN" >/dev
 is_tunnel_up() { ngrok_alive && /usr/bin/curl -sf --max-time 6 "$PUBLIC_URL/health" >/dev/null 2>&1; }
 
 start_backend() {
-  for pid in $(/usr/sbin/lsof -ti tcp:8787 2>/dev/null); do
-    pname=$(/bin/ps -p "$pid" -o comm= 2>/dev/null || true)
-    case "$pname" in *node*) /bin/kill "$pid" 2>/dev/null || true;; esac
-  done
-  sleep 2
-  ( cd "$BACKEND_DIR"; APP_BASE_URL="$PUBLIC_URL" /opt/homebrew/bin/npm run dev >>"$BACKEND_LOG" 2>&1 ) &
+  APP_BASE_URL="$PUBLIC_URL" "$ROOT/.airprompt/run-backend.sh" >>"$BACKEND_LOG" 2>&1 &
   echo $! > "$RUN_DIR/backend.pid"
   for _ in {1..25}; do is_backend_up && return 0; sleep 1; done
   return 1
 }
 
 start_tunnel() {
-  /usr/bin/pkill -f "ngrok http" 2>/dev/null || true
-  sleep 1
+  if [[ -s "$RUN_DIR/ngrok.pid" ]]; then
+    local pid
+    pid="$(cat "$RUN_DIR/ngrok.pid")"
+    if [[ "$pid" =~ ^[0-9]+$ && "$(ps -p "$pid" -o command=)" == *"ngrok http 8787 --domain=$NGROK_DOMAIN"* ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  fi
   : > "$TUNNEL_LOG"
   /opt/homebrew/bin/ngrok http 8787 --domain="$NGROK_DOMAIN" --log=stdout >>"$TUNNEL_LOG" 2>&1 &
   echo $! > "$RUN_DIR/ngrok.pid"
@@ -77,10 +79,10 @@ JSON
 }
 
 while true; do
+  is_backend_up || start_backend
   if [[ "$TUNNEL_ENABLED" == "1" ]]; then
     is_tunnel_up || start_tunnel
   fi
-  is_backend_up || start_backend
   ensure_config_files
   sleep 15
 done

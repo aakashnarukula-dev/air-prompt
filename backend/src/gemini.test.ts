@@ -84,7 +84,7 @@ describe("createCleaner", () => {
 
   it("stops retrying once the total time budget is exhausted", { timeout: 2000 }, async () => {
     // Every attempt hangs until aborted. The total budget must cap wall-clock well
-    // under the Mac's 30s processing watchdog so the spinner never outlives it.
+    // under the Mac's 13s processing watchdog so the spinner never outlives it.
     const fetchFn = vi.fn().mockImplementation(
       (_url: string, init: any) =>
         new Promise((_resolve, reject) => {
@@ -102,6 +102,17 @@ describe("createCleaner", () => {
     await expect(cleaner("raw text")).rejects.toThrow(/gemini/);
     // 80ms budget / 30ms per attempt => at most ~3 attempts, not 101.
     expect(fetchFn.mock.calls.length).toBeLessThan(5);
+  });
+
+  it("bounds the first attempt even when its timeout exceeds the budget", { timeout: 1000 }, async () => {
+    const fetchFn = vi.fn((_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+    );
+    const cleaner = createCleaner({ apiKey: "k", model: "m", fetch: fetchFn, totalBudgetMs: 40 });
+    await expect(cleaner("raw text")).rejects.toThrow(/gemini/);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it("does not retry on 4xx (except 429)", async () => {
