@@ -330,13 +330,6 @@ final class WidgetStore: ObservableObject {
         }
     }
 
-    func stopDemo() {
-        // ✕ only hides the floating pill — it does NOT quit the process. The
-        // menu-bar (.accessory) icon stays put and the right-click menu then
-        // offers "Open App" again. Only the Quit menu item terminates.
-        DemoControl.closeMainWindow()
-    }
-
     private func resetCleanGlow() {
         glowTask?.cancel()
         glowTask = nil

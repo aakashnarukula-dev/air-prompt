@@ -49,7 +49,7 @@ the Codex app's Resources directory.
 
 Right-click the **menu-bar waveform** and select **Use Notch Mode** to switch
 from the floating widget to a fixed strip at the top of the screen. Select
-**Use Widget** to switch back.
+**Use Widget** to switch back, or **Hide Notch** to hide the strip temporarily.
 The choice survives relaunches. The character cups its ear when listening.
 During processing it taps its chin while the mint waveform ripples.
 After successful cleanup, the mint waveform glow fades in 0.6 seconds.
@@ -89,8 +89,9 @@ in Notch Mode and turn off **Character Sounds**.
    transcript once. A late result cannot paste a second copy. If you change apps or
    copy something while waiting, choose the appropriate clipboard button to paste.
    Hover over the waveform for details. Air Prompt never falls back to a paid API key.
-5. The red close button hides the widget. Left-click the menu-bar waveform to reopen.
-   Right-click it to choose the cleanup provider, opt into login startup or quit.
+5. Right-click the menu-bar waveform and choose **Hide Widget** to hide it. Reopen it
+   with a left-click or choose **Show Widget** from the menu. The menu also lets you choose the
+   cleanup provider, opt into login startup or quit.
 
 ## Optional phone and server setup
 

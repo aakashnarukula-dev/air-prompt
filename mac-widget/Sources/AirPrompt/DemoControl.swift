@@ -27,7 +27,7 @@ enum DemoControl {
 
     // Hide the pill without quitting: applicationShouldTerminateAfterLastWindow-
     // Closed returns false, so ordering it out leaves the process (and menu-bar
-    // icon) alive. Reopened later via the "Open App" menu item.
+    // icon) alive. The "Show Widget" menu item reopens it.
     static func closeMainWindow() {
         DispatchQueue.main.async {
             mainWindow()?.orderOut(nil)

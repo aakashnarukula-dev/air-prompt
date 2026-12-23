@@ -28,7 +28,7 @@ import Testing
 
 @Test @MainActor func dragAnywhereMovesAndRestoresWindow() async throws {
     _ = NSApplication.shared
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 167, height: 58),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 135, height: 58),
                           styleMask: [.titled], backing: .buffered, defer: false)
     let host = NSHostingView(rootView: WidgetView().environmentObject(WidgetStore()))
     window.contentView = host
@@ -38,7 +38,7 @@ import Testing
     #expect(window.level == .floating)
     #expect(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
     let drag = try #require(host.gestureRecognizers.compactMap { $0 as? WidgetDrag }.first)
-    #expect(abs(window.frame.width - 166.4) < 1)
+    #expect(abs(window.frame.width - 135.2) < 1)
     let screen = try #require(window.screen)
     window.center()
     let from = window.frame.origin
@@ -50,8 +50,8 @@ import Testing
         window.sendEvent(event)
     }
 
-    // Both margins, all four buttons (including disabled clipboards) and a gap.
-    for x: CGFloat in [17, 36, 54, 71, 102, 134, 150] {
+    // Both margins, all three buttons (including disabled clipboards) and a gap.
+    for x: CGFloat in [17, 36, 54, 71, 87, 102, 120] {
         window.setFrameOrigin(from)
         try send(.leftMouseDown, x, 29)
         try send(.leftMouseDragged, x + 24, 39)
@@ -82,7 +82,7 @@ import Testing
 
 @Test @MainActor func capturedPillHasNoDetachedSideStrokes() async throws {
     _ = NSApplication.shared
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 167, height: 58),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 135, height: 58),
                           styleMask: [.titled], backing: .buffered, defer: false)
     let host = NSHostingView(rootView: WidgetView().environmentObject(WidgetStore()))
     window.contentView = host

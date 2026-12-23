@@ -14,7 +14,7 @@ struct WidgetView: View {
     // (otherwise the top edge + right cap of the rotating border get cut off).
     private static let inset: CGFloat = 10
 
-    fileprivate static let capsuleSize = CGSize(width: 188, height: 52)
+    fileprivate static let capsuleSize = CGSize(width: 149, height: 52)
 
     var body: some View {
         let base = CGSize(width: Self.capsuleSize.width + Self.inset * 2,
@@ -104,21 +104,6 @@ private struct CompactWidgetView: View {
         .foregroundStyle(store.lastRawText.isEmpty ? .white.opacity(0.3) : .white.opacity(0.8))
         .disabled(store.lastRawText.isEmpty)
         .help("Paste raw transcript")
-
-        Button { drag.click { store.stopDemo() } } label: {
-            ZStack {
-                Circle()
-                    .fill(Color(red: 1.0, green: 0.37, blue: 0.36))
-                    .frame(width: 16, height: 16)
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 30, height: 30)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Hide widget")
     }
 }
 

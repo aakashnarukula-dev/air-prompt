@@ -82,11 +82,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let character = menu.addItem(withTitle: "Character Sounds", action: #selector(toggleCharacterSounds), keyEquivalent: "")
             character.target = self
             character.state = BuddySounds.enabled ? .on : .off
-        }
-        if !useNotch {
-            let open = DemoControl.mainWindowIsOpen
-            menu.addItem(withTitle: open ? "Hide Widget" : "Show Widget",
-                         action: open ? #selector(hideWidget) : #selector(openApp), keyEquivalent: "").target = self
+            let visible = notch?.isVisible == true
+            menu.addItem(withTitle: visible ? "Hide Notch" : "Show Notch",
+                         action: visible ? #selector(hideNotch) : #selector(openApp), keyEquivalent: "").target = self
+        } else {
+            let visible = DemoControl.mainWindowIsOpen
+            menu.addItem(withTitle: visible ? "Hide Widget" : "Show Widget",
+                         action: visible ? #selector(hideWidget) : #selector(openApp), keyEquivalent: "").target = self
         }
         if !AccessibilityService.shared.isTrusted() {
             menu.addItem(withTitle: "Enable Auto-Paste…", action: #selector(requestPasteAccess), keyEquivalent: "").target = self
@@ -161,6 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             openMainWindow?()
         }
+    }
+
+    @objc private func hideNotch() {
+        notch?.hide()
     }
 
     @objc private func hideWidget() {
