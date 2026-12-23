@@ -69,8 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // frontmost from the user's target app — required so Cmd+V (auto-paste)
         // lands in the field the user was using.
         NSApp.setActivationPolicy(.accessory)
+        let trusted = AccessibilityService.shared.requestIfNeeded()
         setupStatusItem()
-        let trusted = AccessibilityService.shared.isTrusted()
         Logger(subsystem: "com.airprompt.widget", category: "paste").notice("Auto-paste permission: \(trusted, privacy: .public)")
         // Only the configured repo launcher supports the optional phone demo.
         DemoControl.startDemoIfNeeded()

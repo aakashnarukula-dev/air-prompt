@@ -293,7 +293,7 @@ final class WidgetStore: ObservableObject {
             case .sent:
                 self.cleanupNotice = nil
             case .permissionRequired:
-                self.cleanupNotice = "Text copied. Allow Air Prompt in Privacy & Security → Accessibility for auto-paste."
+                self.cleanupNotice = "Text copied. Choose Enable Auto-Paste… in the widget menu to allow Accessibility access."
             case .changed:
                 self.cleanupNotice = "Focus or clipboard changed. Choose a clipboard button to paste."
             case .failed:

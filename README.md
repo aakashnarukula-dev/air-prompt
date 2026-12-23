@@ -50,9 +50,11 @@ the Codex app's Resources directory.
 1. Drag anywhere on the widget, including the buttons, to move it. Click without dragging to use a button. It remembers a location per display.
 2. Click the waveform to start and stop, or double-tap Control. Grant Microphone and
    Speech Recognition when asked. Enable Dictation in System Settings if needed.
-3. Allow Accessibility for auto-paste. The waveform menu has an **Enable Auto-Paste**
-   command when permission is missing. The sparkle button pastes cleaned text and
-   the plain clipboard pastes raw text.
+3. On launch, Air Prompt checks auto-paste access. If missing, it requests access
+   and opens **Device Control and Data Access** (called **Accessibility** on earlier
+   macOS versions). Enable **Air Prompt** manually. The next paste checks again.
+   Use **Enable Auto-Paste…** in the waveform menu to reopen the pane while running.
+   The sparkle button pastes cleaned text and the plain clipboard pastes raw text.
 4. While recording, the red bars follow microphone volume and flatten during pauses.
    If ChatGPT fails or takes more than eight seconds, the widget pastes the original
    transcript once. A late result cannot paste a second copy. If you change apps or

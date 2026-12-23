@@ -14,16 +14,34 @@ final class AccessibilityService: TranscriptOutput {
     private let editableAttribute = "AXEditable"
     private let webAreaRole = "AXWebArea"
 
-    func isTrusted() -> Bool {
-        AXIsProcessTrusted()
+    private let checkAccess: () -> Bool
+    private let promptForAccess: () -> Bool
+    private let showSettings: () -> Void
+
+    init(checkAccess: @escaping () -> Bool = { AXIsProcessTrusted() },
+         promptForAccess: @escaping () -> Bool = {
+             let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+             return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+         },
+         showSettings: @escaping () -> Void = {
+             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                 NSWorkspace.shared.open(url)
+             }
+         }) {
+        self.checkAccess = checkAccess
+        self.promptForAccess = promptForAccess
+        self.showSettings = showSettings
     }
 
+    func isTrusted() -> Bool { checkAccess() }
+
+    // macOS owns registration and consent. A previous denial can suppress
+    // the system prompt, so also show the pane for the user's manual switch.
     @discardableResult
     func requestIfNeeded() -> Bool {
-        if AXIsProcessTrusted() { return true }
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        return AXIsProcessTrusted()
+        if isTrusted() || promptForAccess() { return true }
+        showSettings()
+        return false
     }
 
     func copy(_ text: String) {
@@ -36,10 +54,9 @@ final class AccessibilityService: TranscriptOutput {
 
     func deliver(to app: NSRunningApplication?, revision expected: Int) async -> PasteResult {
         guard revision == expected, !Task.isCancelled else { return .changed }
-        guard isTrusted() else {
-            requestIfNeeded()
-            return .permissionRequired
-        }
+        // Recheck live so enabling access takes effect without restarting.
+        // Never bring Settings in front of the user's editor during a paste.
+        guard isTrusted() else { return .permissionRequired }
         guard let app, !app.isTerminated else { return .failed }
         // Clicking the floating control can briefly make Air Prompt frontmost.
         // Restore the editor only in that case. Never steal focus from another app.

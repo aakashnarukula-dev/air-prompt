@@ -87,9 +87,9 @@ bottom-right on a monitor change; pauses while focused/hovered). Left→right it
 - **Raw copy** — plain outline clipboard; pastes the **raw** transcript (`store.lastRawText`).
 - **✕** — close (`stopDemo`).
 
-The **QR button and pairing panel were removed**. On launch `bootstrap()` calls
-`AccessibilityService.requestIfNeeded()` so the app **prompts for Accessibility itself**
-(auto-paste presses ⌘V, which needs it).
+On launch, `applicationDidFinishLaunching` calls `AccessibilityService.requestIfNeeded()`.
+If auto-paste access is missing, macOS receives the request and the app opens
+the settings pane. The user controls the switch. Recheck access before sending ⌘V.
 
 > Grant Accessibility to the installed widget on the first signed install.
 > Verify that subsequent builds have the same designated requirement with
