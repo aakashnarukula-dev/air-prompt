@@ -57,8 +57,8 @@ camera, or sits at the top center of the primary display if there is no notch.
 Use the menu to hide or show it. Switch back to the widget for the two manual
 paste buttons and the draggable window at its saved position.
 
-Click the character once for a wink, twice for a surprise, or three times in
-quick succession to make it grumpy. Leave it alone for a moment to let it
+Click the character once for a wink. Two or three quick taps surprise it.
+Four or more rapid taps make it grumpy. Leave it alone for a moment to let it
 settle. These clicks never toggle dictation. The character stays silent while
 the mic is open. To mute just the tap sounds, right-click the menu-bar waveform
 in Notch Mode and turn off **Character Sounds**.

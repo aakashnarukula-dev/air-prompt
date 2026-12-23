@@ -10,15 +10,21 @@ import Testing
     #expect(second.mood == .surprised)
     #expect(BuddyTap(after: second, at: 11).mood == .delighted)
     let third = BuddyTap(after: second, at: 10.8)
-    #expect(third.mood == .irritated)
-    let fourth = BuddyTap(after: third, at: 11.9)
+    #expect(third.mood == .surprised)
+    #expect(BuddyTap(after: third, at: 11.4).mood == .delighted)
+    let fourth = BuddyTap(after: third, at: 11.3)
     #expect(fourth.mood == .irritated)
-    #expect(BuddyTap(after: fourth, at: 13.6).mood == .delighted)
+    let fifth = BuddyTap(after: fourth, at: 11.5)
+    #expect(fifth.mood == .irritated)
+    #expect(BuddyTap(after: fifth, at: 12.6).mood == .irritated)
+    #expect(BuddyTap(after: fifth, at: 13.2).mood == .delighted)
 }
 
 @Test @MainActor func reactionsReturnToRestAndCanBeCancelled() async throws {
     let reactions = BuddyReactions()
     for _ in 0..<3 { reactions.tap(recording: true) }
+    #expect(reactions.current?.mood == .surprised)
+    reactions.tap(recording: true)
     #expect(reactions.current?.mood == .irritated)
     try await Task.sleep(for: .milliseconds(1100))
     #expect(reactions.current?.mood == .irritated)

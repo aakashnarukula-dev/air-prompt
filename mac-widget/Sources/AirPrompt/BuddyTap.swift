@@ -13,21 +13,28 @@ struct BuddyTap {
         }
     }
 
-    let mood: Mood
+    private let streak: Int
     let time: TimeInterval
+
+    var mood: Mood {
+        switch streak {
+        case 1: return .delighted
+        case 2, 3: return .surprised
+        default: return .irritated
+        }
+    }
 
     init(after previous: BuddyTap?, at time: TimeInterval) {
         self.time = time
-        guard let previous, time - previous.time < previous.mood.duration else {
-            mood = .delighted
+        guard let previous else {
+            streak = 1
             return
         }
-        if previous.mood == .irritated {
-            mood = .irritated
-        } else if time - previous.time <= 0.5 {
-            mood = previous.mood == .delighted ? .surprised : .irritated
+        let gap = time - previous.time
+        if previous.mood == .irritated && gap < previous.mood.duration {
+            streak = previous.streak
         } else {
-            mood = .delighted
+            streak = gap <= 0.5 ? previous.streak + 1 : 1
         }
     }
 }
