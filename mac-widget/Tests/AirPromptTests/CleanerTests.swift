@@ -28,7 +28,7 @@ private func fakeCLI(_ body: String) throws -> URL {
     if [ "$1" = login ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi
     [ "$1" = exec ] && [ -z "${OPENAI_API_KEY:-}${CODEX_API_KEY:-}" ] || exit 1
     case "$*" in *"private phrase"*) exit 2;; esac
-    case "$*" in *"--ephemeral"*"--sandbox read-only"*"--model gpt-6.3-astra"*) ;; *) exit 3;; esac
+    case "$*" in *"--ephemeral"*"--sandbox read-only"*"--model gpt-6.2-sol --effort low"*) ;; *) exit 3;; esac
     input="$(cat)"
     if [ "$input" = '"private phrase"' ]; then
       echo '{"text":"Private phrase."}'

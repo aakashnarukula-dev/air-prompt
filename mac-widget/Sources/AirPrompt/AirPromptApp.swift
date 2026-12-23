@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let notice = store.cleanupNotice {
                 menu.addItem(withTitle: notice, action: nil, keyEquivalent: "")
             }
-            let title = store.useChatGPT ? "Mac dictation · ChatGPT (GPT-6.3 Astra)" : "Mac dictation · Gemini backend"
+            let title = store.useChatGPT ? "Mac dictation · ChatGPT (GPT-6.2 Sol, low effort)" : "Mac dictation · Gemini backend"
             menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
             let chat = menu.addItem(withTitle: "Use ChatGPT for Mac Dictation", action: #selector(toggleCleanup), keyEquivalent: "")
             chat.target = self

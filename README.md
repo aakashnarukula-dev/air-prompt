@@ -10,7 +10,7 @@
 
 Air Prompt is a native SwiftUI menu-bar app with a floating, draggable window.
 Mac dictation uses Apple Speech, which may process audio on the device or on Apple servers.
-The default cleanup model is **GPT-6.3 Astra** through the locally installed Codex CLI
+The default cleanup model is **GPT-6.2 Sol** with low reasoning effort through the locally installed Codex CLI
 signed in with ChatGPT. The CLI runs only when a dictation finishes. It receives text,
 never microphone audio. Each cleanup counts toward the signed-in plan's Codex usage.
 
@@ -19,7 +19,7 @@ never microphone audio. Each cleanup counts toward the signed-in plan's Codex us
 For Mac-only use, install the standalone Apple Command Line Tools and a current
 [Codex CLI](https://developers.openai.com/codex/cli/). Sign in with ChatGPT using
 `codex login`. Confirm that `codex login status` shows ChatGPT and that your plan
-has access to `gpt-6.3-astra`. Build the release widget from the repository root.
+has access to `gpt-6.2-sol`. Build the release widget from the repository root.
 
 ```bash
 ./.airprompt/build-widget-app.sh
