@@ -10,7 +10,7 @@ import Testing
     #expect(layout.frame.maxX - NotchLayout.wing == 959)
     #expect(layout.frame.maxY == 1112)
     #expect(layout.height == 38)
-    #expect(layout.frame.minY + NotchLayout.rimWidth <= 1074.5)
+    #expect(layout.frame.minY == 1074)
 }
 
 @Test func notchlessDisplayHasCompactCenteredStrip() {
@@ -39,18 +39,4 @@ import Testing
     controller.show()
     #expect(panel.isVisible)
     #expect(!panel.isKeyWindow)
-}
-
-@Test func notchBorderFollowsOnlyTheSidesAndBottom() throws {
-    for size in [CGSize(width: 108, height: 29), CGSize(width: 316, height: 39)] {
-        let rect = CGRect(origin: .zero, size: size)
-        let rim = NotchShape().path(in: rect)
-        let left = try #require(rim.trimmedPath(from: 0, to: 0.05).currentPoint)
-        let bottom = try #require(rim.trimmedPath(from: 0, to: 0.5).currentPoint)
-        let right = try #require(rim.trimmedPath(from: 0, to: 0.95).currentPoint)
-        #expect(left.x < 8 && left.y > 0)
-        #expect(bottom.y == rect.maxY)
-        #expect(right.x > rect.maxX - 8 && right.y > 0)
-        #expect(rim.currentPoint == CGPoint(x: rect.maxX, y: 0))
-    }
 }

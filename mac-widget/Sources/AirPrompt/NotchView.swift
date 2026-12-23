@@ -28,7 +28,6 @@ struct NotchView: View {
     }
 
     var body: some View {
-        let celebrating = phase == .celebrating
         HStack(spacing: 0) {
             Button {
                 reactions.tap(recording: store.isRecording)
@@ -62,18 +61,7 @@ struct NotchView: View {
             .accessibilityLabel(actionLabel)
             .help(status)
         }
-        .padding(.bottom, celebrating ? layout.rimClearance : 0)
         .background(NotchShape().fill(.black))
-        .overlay {
-            if celebrating {
-                NotchSuccessGlow()
-                    .opacity(store.successFlashActive ? 1 : 0)
-                    .animation(.easeOut(duration: 0.22), value: store.successFlashActive)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .frame(height: layout.frame.height, alignment: .top)
         .ignoresSafeArea()
     }
 }
@@ -85,9 +73,7 @@ private struct NotchWaveformStyle: ButtonStyle {
     }
 }
 
-// The black fill implicitly closes across the screen edge. Leave the
-// stroke open so the success glow stays off the top edge.
-struct NotchShape: Shape {
+private struct NotchShape: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width, h = rect.height
         let lip: CGFloat = 7
@@ -101,19 +87,7 @@ struct NotchShape: Shape {
         path.addQuadCurve(to: CGPoint(x: w - lip, y: h - r), control: CGPoint(x: w - lip, y: h))
         path.addLine(to: CGPoint(x: w - lip, y: lip))
         path.addQuadCurve(to: CGPoint(x: w, y: 0), control: CGPoint(x: w - lip, y: 0))
+        path.closeSubpath()
         return path
-    }
-}
-
-private struct NotchSuccessGlow: View {
-    var body: some View {
-        NotchShape()
-            .stroke(Color.mint.opacity(0.75), style: .init(
-                lineWidth: NotchLayout.rimWidth, lineCap: .round, lineJoin: .round))
-            .shadow(color: .mint.opacity(0.45), radius: 1.5)
-            .padding(.bottom, NotchLayout.rimWidth / 2)
-            // Taper the tips and their glow where they meet the screen edge.
-            .mask(LinearGradient(colors: [.clear, .white], startPoint: .top,
-                                 endPoint: UnitPoint(x: 0.5, y: 0.14)))
     }
 }

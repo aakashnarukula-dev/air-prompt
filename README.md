@@ -51,7 +51,7 @@ Right-click the **menu-bar waveform** and select **Use Notch Mode** to switch
 between the floating widget and a fixed strip at the top of the screen.
 The choice survives relaunches. The character cups its ear when listening.
 During processing it taps its chin while the mint waveform ripples.
-After successful cleanup, a thin mint glow fades from the notch in 0.6 seconds.
+After successful cleanup, the mint waveform glow fades in 0.6 seconds.
 The character raises both hands, bounces and returns to meditation.
 With Reduce Motion enabled, the poses and processing waveform stay still.
 Click the waveform on its right to start or stop. The strip fits around the

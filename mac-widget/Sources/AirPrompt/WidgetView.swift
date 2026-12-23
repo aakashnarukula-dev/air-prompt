@@ -138,14 +138,14 @@ private struct SnakeBorder: View {
                 segment(from: phase, length: segLen)
             }
             .opacity(active ? 1 : 0)
-            .shadow(color: stroke.opacity(active ? 0.7 : 0), radius: 6)
+            .shadow(color: stroke.opacity(active ? 0.45 : 0), radius: 1.5)
             .animation(.easeInOut(duration: 0.25), value: active)
         }
     }
 
     @ViewBuilder
     private func segment(from start: Double, length: Double) -> some View {
-        let style = StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+        let style = StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round)
         let end = start + length
         widgetOutline.trim(from: start, to: min(end, 1)).stroke(stroke, style: style)
         if end > 1 {
