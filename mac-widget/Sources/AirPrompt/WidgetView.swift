@@ -3,6 +3,7 @@ import AppKit
 
 struct WidgetView: View {
     @EnvironmentObject private var store: WidgetStore
+    @StateObject private var drag = WidgetDrag(target: nil, action: nil)
 
     // Overall widget scale. 0.8 = 20% smaller than the natural layout. Applied
     // once at the root so every icon/font shrinks uniformly.
@@ -13,38 +14,31 @@ struct WidgetView: View {
     // (otherwise the top edge + right cap of the rotating border get cut off).
     private static let inset: CGFloat = 10
 
-    // Drag grip + waveform (mic) + AI-copy + raw-copy + close.
-    private var windowSize: CGSize { CGSize(width: 216, height: 52) }
+    fileprivate static let capsuleSize = CGSize(width: 188, height: 52)
 
     var body: some View {
-        let base = CGSize(width: windowSize.width + Self.inset * 2,
-                          height: windowSize.height + Self.inset * 2)
+        let base = CGSize(width: Self.capsuleSize.width + Self.inset * 2,
+                          height: Self.capsuleSize.height + Self.inset * 2)
         let scaled = CGSize(width: base.width * Self.scale, height: base.height * Self.scale)
-        CompactWidgetView(store: store)
+        CompactWidgetView(store: store, drag: drag)
             .padding(Self.inset)
             .frame(width: base.width, height: base.height)
             .scaleEffect(Self.scale, anchor: .center)
             .frame(width: scaled.width, height: scaled.height)
-            .background(WindowAccessor(size: scaled))
+            .background(WindowAccessor(size: scaled, drag: drag))
     }
 }
 
 private struct CompactWidgetView: View {
     @ObservedObject var store: WidgetStore
+    let drag: WidgetDrag
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "circle.grid.2x3.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.65))
-                .frame(width: 18, height: 34)
-                .overlay(DragRegion())
-                .help("Drag to move Air Prompt")
             signedInContent
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(width: 216)
+        .frame(width: WidgetView.capsuleSize.width)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -63,7 +57,7 @@ private struct CompactWidgetView: View {
         // The waveform IS the mic button. `.contentShape(Rectangle())` over a
         // slightly wider frame makes the WHOLE area clickable — otherwise SwiftUI
         // only registers taps on the thin opaque bars, so clicks kept missing.
-        Button { store.toggleRecording() } label: {
+        Button { drag.click { store.toggleRecording() } } label: {
             WaveformIcon(
                 meter: store.meter,
                 active: store.isRecording,
@@ -79,7 +73,7 @@ private struct CompactWidgetView: View {
         // Copy the AI-CLEANED text — clipboard with a "sparkles" (AI) badge
         // overlapping its top-right corner, so it reads as the AI copy vs the
         // plain raw-copy button (no background chip).
-        Button { store.pasteLast() } label: {
+        Button { drag.click { store.pasteLast() } } label: {
             Image(systemName: "doc.on.clipboard.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
@@ -99,7 +93,7 @@ private struct CompactWidgetView: View {
         .help("Paste AI-cleaned text")
 
         // Copy the RAW transcription — plain outline clipboard, no chip.
-        Button { store.pasteRaw() } label: {
+        Button { drag.click { store.pasteRaw() } } label: {
             Image(systemName: "doc.on.clipboard")
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 30, height: 30)
@@ -110,7 +104,7 @@ private struct CompactWidgetView: View {
         .disabled(store.lastRawText.isEmpty)
         .help("Paste raw transcript")
 
-        Button { store.stopDemo() } label: {
+        Button { drag.click { store.stopDemo() } } label: {
             ZStack {
                 Circle()
                     .fill(Color(red: 1.0, green: 0.37, blue: 0.36))
@@ -180,7 +174,6 @@ private struct WaveformIcon: View {
             }
         }
         .frame(width: 32, height: 32)
-        .padding(.leading, 2)
         .animation(.easeOut(duration: 0.09), value: bars)
         .animation(.easeInOut(duration: 0.2), value: color)
     }

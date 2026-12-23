@@ -3,8 +3,9 @@ import AppKit
 
 struct WindowAccessor: NSViewRepresentable {
     let size: CGSize
+    let drag: WidgetDrag
 
-    func makeNSView(context: Context) -> NSView { WindowAnchor(size: size) }
+    func makeNSView(context: Context) -> NSView { WindowAnchor(size: size, drag: drag) }
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
@@ -12,8 +13,10 @@ struct WindowAccessor: NSViewRepresentable {
 private final class WindowAnchor: NSView {
     private let size: CGSize
     private var follower: ScreenFollower?
+    private let drag: WidgetDrag
 
-    init(size: CGSize) {
+    init(size: CGSize, drag: WidgetDrag) {
+        self.drag = drag
         self.size = size
         super.init(frame: .zero)
     }
@@ -22,6 +25,7 @@ private final class WindowAnchor: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        drag.view?.removeGestureRecognizer(drag)
         follower = nil
         guard let window else { return }
         DispatchQueue.main.async { [weak self, weak window] in
@@ -33,6 +37,8 @@ private final class WindowAnchor: NSView {
             window.level = .floating
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             window.setContentSize(self.size)
+            self.drag.delaysPrimaryMouseButtonEvents = true
+            window.contentView?.addGestureRecognizer(self.drag)
             self.follower = ScreenFollower(window: window)
         }
     }

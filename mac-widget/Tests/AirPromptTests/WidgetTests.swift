@@ -26,9 +26,9 @@ import Testing
     #expect(delay.next() == 2)
 }
 
-@Test @MainActor func floatingGripMovesAndRestoresWindow() async throws {
+@Test @MainActor func dragAnywhereMovesAndRestoresWindow() async throws {
     _ = NSApplication.shared
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 189, height: 58),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 167, height: 58),
                           styleMask: [.titled], backing: .buffered, defer: false)
     let host = NSHostingView(rootView: WidgetView().environmentObject(WidgetStore()))
     window.contentView = host
@@ -37,32 +37,43 @@ import Testing
     try await Task.sleep(for: .milliseconds(250))
     #expect(window.level == .floating)
     #expect(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
-    func grip(in view: NSView) -> DragNSView? {
-        if let grip = view as? DragNSView { return grip }
-        for child in view.subviews {
-            if let grip = grip(in: child) { return grip }
-        }
-        return nil
-    }
-    let handle = try #require(grip(in: host))
-    let start = handle.convert(CGPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
-    #expect(host.hitTest(start) === handle)
+    let drag = try #require(host.gestureRecognizers.compactMap { $0 as? WidgetDrag }.first)
+    #expect(abs(window.frame.width - 166.4) < 1)
     let screen = try #require(window.screen)
-    let target = CGPoint(x: screen.visibleFrame.midX - 100, y: screen.visibleFrame.midY)
-    window.setFrameOrigin(CGPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.minY + 20))
+    window.center()
     let from = window.frame.origin
-    let drag = CGPoint(x: start.x + target.x - from.x, y: start.y + target.y - from.y)
-    func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
-        try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                                        windowNumber: window.windowNumber, context: nil, eventNumber: 1,
-                                        clickCount: 1, pressure: 1))
+    func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
+        let event = try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+            clickCount: 1, pressure: 1))
+        window.sendEvent(event)
     }
-    handle.mouseDown(with: try event(.leftMouseDown, start))
-    handle.mouseDragged(with: try event(.leftMouseDragged, drag))
-    handle.mouseUp(with: try event(.leftMouseUp, start))
-    #expect(abs(window.frame.minX - target.x) <= 1)
-    #expect(abs(window.frame.minY - target.y) <= 1)
+
+    // Both margins, all four buttons (including disabled clipboards) and a gap.
+    for x: CGFloat in [17, 36, 54, 71, 102, 134, 150] {
+        window.setFrameOrigin(from)
+        try send(.leftMouseDown, x, 29)
+        try send(.leftMouseDragged, x + 24, 39)
+        try await Task.sleep(for: .milliseconds(30))
+        try send(.leftMouseUp, x, 29)
+        var clicked = false
+        drag.click { clicked = true }
+        #expect(!clicked)
+        #expect(abs(window.frame.minX - from.x - 24) <= 1)
+        #expect(abs(window.frame.minY - from.y - 10) <= 1)
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
     let moved = window.frame.origin
+    try send(.leftMouseDown, 17, 29)
+    try send(.leftMouseDragged, 18, 30)
+    try send(.leftMouseUp, 18, 30)
+    var clicked = false
+    drag.click { clicked = true }
+    #expect(clicked)
+    #expect(window.frame.origin == moved)
+    #expect(screen.visibleFrame.contains(window.frame))
     window.setFrameOrigin(from)
     let follower = ScreenFollower(window: window)
     #expect(window.frame.origin == moved)

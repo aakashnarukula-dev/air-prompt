@@ -37,7 +37,7 @@ the Codex app's Resources directory.
 
 ## Daily use
 
-1. Drag the six dots to position the widget. It remembers a location per display.
+1. Drag anywhere on the widget, including the buttons, to move it. Click without dragging to use a button. It remembers a location per display.
 2. Click the waveform to start and stop, or double-tap Control. Grant Microphone and
    Speech Recognition when asked. Enable Dictation in System Settings if needed.
 3. Allow Accessibility for auto-paste. The waveform menu has an **Enable Auto-Paste**
