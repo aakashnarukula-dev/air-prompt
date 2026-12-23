@@ -74,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mode = menu.addItem(withTitle: "Use Notch Mode", action: #selector(toggleNotch), keyEquivalent: "")
         mode.target = self
         mode.state = useNotch ? .on : .off
+        if let store {
+            let sounds = menu.addItem(withTitle: "Microphone Sounds", action: #selector(toggleMicSounds), keyEquivalent: "")
+            sounds.target = self
+            sounds.state = store.micSoundsEnabled ? .on : .off
+        }
         let open = useNotch ? notch?.isVisible == true : DemoControl.mainWindowIsOpen
         let surface = useNotch ? "Notch" : "Widget"
         menu.addItem(withTitle: (open ? "Hide " : "Show ") + surface,
@@ -89,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func requestPasteAccess() { AccessibilityService.shared.requestIfNeeded() }
+    @objc private func toggleMicSounds() { store?.micSoundsEnabled.toggle() }
     @objc private func toggleCleanup() { store?.useChatGPT.toggle() }
     @objc private func togglePhone() { store?.phoneEnabled.toggle() }
 
@@ -176,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct AirPromptApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var store = WidgetStore()
+    @StateObject private var store = WidgetStore(playMicCue: MicSounds().play)
 
     var body: some Scene {
         // Single-instance Window (NOT WindowGroup): WindowGroup lets each app

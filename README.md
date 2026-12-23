@@ -58,8 +58,11 @@ Use the menu to hide or show it. Switch back to the widget for the two manual
 paste buttons and the draggable window at its saved position.
 
 1. Drag anywhere on the widget, including the buttons, to move it. Click without dragging to use a button. It remembers a location per display.
-2. Click the waveform to start and stop, or double-tap Control. Grant Microphone and
-   Speech Recognition when asked. Enable Dictation in System Settings if needed.
+2. Click the waveform to start and stop, or double-tap Control. A rising chime
+   confirms the microphone is on. A descending sound plays when it stops.
+   Right-click the menu-bar waveform and uncheck **Microphone Sounds** for silence.
+   Grant Microphone and Speech Recognition when asked. Enable Dictation in
+   System Settings if needed.
 3. On launch, Air Prompt checks auto-paste access. If missing, it requests access
    and opens **Device Control and Data Access** (called **Accessibility** on earlier
    macOS versions). Enable **Air Prompt** manually. The next paste checks again.

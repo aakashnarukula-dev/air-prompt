@@ -16,8 +16,27 @@ final class WidgetStore: ObservableObject {
     @Published var lastText = ""        // Cleaned text
     @Published var lastRawText = ""     // raw transcription (pre-cleanup)
     @Published var isRecording = false {
-        didSet { meter.update(.quiet) }
+        didSet {
+            meter.update(.quiet)
+            // A watchdog retry briefly stops input within the same session.
+            if isRecording || recoveryAttempts == 0 || !wantsToRecord {
+                updateMicCue(active: isRecording)
+            }
+        }
     }
+    private var micSessionActive = false
+    private let playMicCue: (MicCue) -> Void
+    var micSoundsEnabled: Bool {
+        get { !UserDefaults.standard.bool(forKey: "muteMicSounds") }
+        set { UserDefaults.standard.set(!newValue, forKey: "muteMicSounds") }
+    }
+
+    private func updateMicCue(active: Bool) {
+        guard micSessionActive != active else { return }
+        micSessionActive = active
+        if micSoundsEnabled { playMicCue(active ? .start : .stop) }
+    }
+
     @Published var cleanGlow = false
     @Published var isProcessing = false
     private var cleanupTask: Task<Void, Never>?
@@ -30,9 +49,11 @@ final class WidgetStore: ObservableObject {
     @Published private(set) var fallbackReason: String?
     var usedRawFallback: Bool { fallbackReason != nil }
 
-    init(output: TranscriptOutput? = nil, cleanupLimit: Duration = .seconds(8),
+    init(playMicCue: @escaping (MicCue) -> Void = { _ in }, output: TranscriptOutput? = nil,
+         cleanupLimit: Duration = .seconds(8),
          clean: (@Sendable (String) async throws -> String)? = nil) {
         self.output = output ?? AccessibilityService.shared
+        self.playMicCue = playMicCue
         self.cleanupLimit = cleanupLimit
         self.clean = clean
     }
@@ -619,7 +640,12 @@ final class WidgetStore: ObservableObject {
                 self.recoveryAttempts = 0
                 return
             }
+            let attempt = self.recoveryAttempts
             self.beginRecognition()
+            // An input error can end recovery without scheduling another retry.
+            if !self.isRecording && self.recoveryAttempts == attempt {
+                self.updateMicCue(active: false)
+            }
         }
     }
 
@@ -688,7 +714,11 @@ final class WidgetStore: ObservableObject {
 
     func stopRecording() {
         wantsToRecord = false
-        guard isRecording else { return }
+        guard isRecording else {
+            // A user can stop during the one-second input recovery delay.
+            updateMicCue(active: false)
+            return
+        }
         isFinalizingSpeech = true
         audioEngine.stop()
         audioTap.finish()
@@ -732,10 +762,10 @@ final class WidgetStore: ObservableObject {
         recognitionGeneration += 1
         recognitionTask?.finish()
         recognitionTask = nil
+        recoveryAttempts = 0
         isRecording = false
         bufferWatchdog?.invalidate()
         bufferWatchdog = nil
-        recoveryAttempts = 0
         lastFinalizeTime = ProcessInfo.processInfo.systemUptime
         if state == "receiving" { state = "idle" }
         Self.log("recording finalized")
