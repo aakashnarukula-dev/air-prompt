@@ -4,7 +4,7 @@ struct NotchView: View {
     @ObservedObject var store: WidgetStore
     let layout: NotchLayout
     private static let waveformScale: CGFloat = 0.74
-    private static let buddyHeight: CGFloat = 22
+    private static let buddyHeight: CGFloat = 24
 
     var phase: ListeningBuddy.Phase {
         if store.isRecording { return .listening }
