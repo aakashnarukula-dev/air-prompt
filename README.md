@@ -23,14 +23,24 @@ widget can still use `codex exec` before any cleanup request has been sent.
 For Mac-only use, install the standalone Apple Command Line Tools and a current
 [Codex CLI](https://developers.openai.com/codex/cli/). Sign in with ChatGPT using
 `codex login`. Confirm that `codex login status` shows ChatGPT and that your plan
-has access to `gpt-6.2-sol`. Build the release widget from the repository root.
+has access to `gpt-6.2-sol`. For local installs, set up signing once per Mac, then
+build the release widget from the repository root.
 
 ```bash
-./.airprompt/build-widget-app.sh
-open "Air Prompt.app"
+./.airprompt/setup-signing.sh
+widget="$(./.airprompt/build-widget-app.sh)"
+ditto "$widget" "/Applications/Air Prompt.app"
+open "/Applications/Air Prompt.app"
 ```
 
-You can move the resulting app into Applications. The standalone widget needs
+The setup script creates a local code-signing key in the login keychain and records
+the certificate fingerprint in `~/Library/Application Support/Air Prompt/signing-identity.sha1`.
+Keep the key and fingerprint for subsequent builds. The first switch from ad-hoc
+signing may require granting Accessibility again. For updates, quit the widget,
+rebuild and replace the app at the same path. The builder stops if the configured
+key cannot sign. A fresh checkout without signing setup can still build ad hoc.
+
+The standalone widget needs
 macOS 14 or later. It works without Node, ngrok, Gemini or Deepgram credentials.
 The CLI must be installed in `~/.local/bin`, a standard Homebrew bin directory or
 the Codex app's Resources directory.
@@ -55,7 +65,7 @@ the Codex app's Resources directory.
 
 **Setup.command** installs and builds the phone demo, Node backend, ngrok tunnel,
 launcher and separate widget. It prompts for service credentials. The demo launcher
-and the standalone build both use the repository root's `Air Prompt.app` name.
+is built at the repository root. Standalone builds stay in a hidden build directory.
 The launcher opens its client from `.airprompt/Air Prompt Widget.app`.
 
 For phone pairing, enable **Connect Phone Backend** on the Mac and open the configured

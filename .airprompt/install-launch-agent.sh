@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ -d "/Applications/Air Prompt.app" ]]; then
   WIDGET_APP="/Applications/Air Prompt.app"
 else
-  WIDGET_APP="$ROOT/Air Prompt.app"
+  WIDGET_APP="$ROOT/mac-widget/.build/standalone.noindex/Air Prompt.app"
 fi
 WIDGET_BIN="$WIDGET_APP/Contents/MacOS/AirPrompt"
 LABEL="com.airprompt.widget"

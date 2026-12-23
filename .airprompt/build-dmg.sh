@@ -4,7 +4,6 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_PATH="$ROOT/Air Prompt.app"
 DMG_PATH="$ROOT/Air Prompt.dmg"
 STAGE_DIR="$ROOT/.run/dmg-staging"
 RW_DMG_GLOB="$ROOT"/rw.*.Air\ Prompt.dmg
@@ -24,7 +23,7 @@ XATTR_BIN="/usr/bin/xattr"
 # backend+ngrok — correct on the dev Mac, useless on a second Mac that should
 # instead connect to the dev Mac's backend (set its URL in
 # ~/Library/Application Support/Air Prompt/config.json — see AppConfigLoader).
-"$ROOT/.airprompt/build-widget-app.sh" >/dev/null
+APP_PATH="$("$ROOT/.airprompt/build-widget-app.sh")"
 
 "/usr/bin/hdiutil" detach "/Volumes/Air Prompt" 2>/dev/null || true
 "$RM_BIN" -rf "$STAGE_DIR" "$DMG_PATH"

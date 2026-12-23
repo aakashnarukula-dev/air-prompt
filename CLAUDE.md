@@ -34,17 +34,10 @@ running + macOS permissions (see "To actually USE it" below).
   `export PATH="/opt/homebrew/opt/node@22/bin:$PATH"` (`brew install node@22`).
 - **Swift toolchain** builds the widget — `/usr/bin/swift` (Xcode Command Line Tools),
   already present. No full Xcode needed.
-- **Signing.** The build **ad-hoc** signs by default, which works. The repo's
-  `.airprompt/setup-signing.sh` creates a stable self-signed "AirPrompt Local Dev" identity
-  so macOS Accessibility permission survives rebuilds — but its keychain-partition step
-  needs the user's **login password INTERACTIVELY**, so it can't be automated headlessly and
-  falls back to ad-hoc. Ad-hoc is fine; the only cost is re-granting Accessibility after a
-  rebuild. Tell the user they can run `setup-signing.sh` in a real Terminal once for the
-  stable identity.
-- **Menu-bar icon.** `build-widget-app.sh` only copies `MenuBarTemplateIcon.png` if a
-  prebuilt `.airprompt/Air Prompt Widget.app` already exists. On a fresh clone it doesn't,
-  so copy `assets/icon/MenuBarTemplateIcon.png` into the built bundle's `Resources/` and
-  **RE-SIGN** (adding a file after signing invalidates the signature).
+- **Signing.** Run `.airprompt/setup-signing.sh` once for this Mac. Local updates
+  use the same login keychain certificate and bundle identifier. Keep the fingerprint
+  under Application Support. The widget builder includes both icons before signing.
+  Preserve that signature when copying the app to Applications.
 
 ### Full install (copy-paste)
 ```bash
@@ -55,12 +48,9 @@ cd air-prompt
 ( cd backend && npm install ) && ( cd mobile-pwa && npm install )
 
 # --- build the menu-bar widget as /Applications/Air Prompt.app ---
-./.airprompt/build-widget-app.sh            # → ./Air Prompt.app (ad-hoc signed)
-cp assets/icon/MenuBarTemplateIcon.png "Air Prompt.app/Contents/Resources/" 2>/dev/null || true
-xattr -cr "Air Prompt.app"
-codesign --force --deep --sign - --identifier com.airprompt.widget "Air Prompt.app"   # re-sign after adding the icon
-rm -rf "/Applications/Air Prompt.app"
-cp -R "Air Prompt.app" /Applications/
+./.airprompt/setup-signing.sh
+widget="$(./.airprompt/build-widget-app.sh)"
+ditto "$widget" "/Applications/Air Prompt.app"
 
 # --- make the icon render + register the app ---
 touch "/Applications/Air Prompt.app"
@@ -101,11 +91,10 @@ The **QR button and pairing panel were removed**. On launch `bootstrap()` calls
 `AccessibilityService.requestIfNeeded()` so the app **prompts for Accessibility itself**
 (auto-paste presses ⌘V, which needs it).
 
-> Ad-hoc signing caveat: every widget rebuild changes the cdhash, so the macOS Accessibility
-> grant (and the app icon in the TCC list) resets. Re-grant after a rebuild, or run
-> `.airprompt/setup-signing.sh` in a real Terminal once **and trust the cert** in Keychain
-> Access (Code Signing → Always Trust) for a stable signature. Purely self-signed-but-untrusted
-> won't fix it (`find-identity -v` shows 0). This is cosmetic/permission-only, not functional.
+> Grant Accessibility to the installed widget on the first signed install.
+> Verify that subsequent builds have the same designated requirement with
+> `codesign -d -r- "/Applications/Air Prompt.app"`. The staged DMG copy is signed
+> separately and should not replace the locally signed widget on the build Mac.
 
 ## Backend runtime — keep it alive (Option 1, recommended)
 
