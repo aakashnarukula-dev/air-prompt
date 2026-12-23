@@ -158,7 +158,7 @@ private struct SnakeBorder: View {
     }
 }
 
-private struct WaveformIcon: View {
+struct WaveformIcon: View {
     @ObservedObject var meter: WaveformMeter
     let active: Bool
     let color: Color

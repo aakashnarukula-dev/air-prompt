@@ -10,7 +10,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // menu bar after the process is gone. We remove it ourselves on terminate.
     private var statusItem: NSStatusItem?
 
-    weak var store: WidgetStore?
+    private weak var store: WidgetStore?
+    private var notch: NotchController?
+    private var useNotch: Bool {
+        get { UserDefaults.standard.bool(forKey: "useNotch") }
+        set { UserDefaults.standard.set(newValue, forKey: "useNotch") }
+    }
+
+    func attach(_ store: WidgetStore) {
+        guard self.store !== store else { return }
+        self.store = store
+        if useNotch {
+            // Let SwiftUI finish ordering its initial scene before hiding it.
+            DispatchQueue.main.async { [weak self] in self?.showNotch() }
+        }
+    }
+
+    private func showNotch() {
+        guard useNotch, let store else { return }
+        DemoControl.mainWindow()?.orderOut(nil)
+        if notch == nil { notch = NotchController(store: store) }
+        notch?.show()
+    }
+
+    @objc private func toggleNotch() {
+        useNotch.toggle()
+        if useNotch {
+            showNotch()
+        } else {
+            notch?.hide()
+            notch = nil
+            openApp()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if useNotch { showNotch(); return false }
+        return true
+    }
 
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
@@ -34,8 +71,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         menu.addItem(.separator())
-        let open = DemoControl.mainWindowIsOpen
-        menu.addItem(withTitle: open ? "Hide Widget" : "Show Widget",
+        let mode = menu.addItem(withTitle: "Use Notch Mode", action: #selector(toggleNotch), keyEquivalent: "")
+        mode.target = self
+        mode.state = useNotch ? .on : .off
+        let open = useNotch ? notch?.isVisible == true : DemoControl.mainWindowIsOpen
+        let surface = useNotch ? "Notch" : "Widget"
+        menu.addItem(withTitle: (open ? "Hide " : "Show ") + surface,
                      action: open ? #selector(hideWidget) : #selector(openApp), keyEquivalent: "").target = self
         if !AccessibilityService.shared.isTrusted() {
             menu.addItem(withTitle: "Enable Auto-Paste…", action: #selector(requestPasteAccess), keyEquivalent: "").target = self
@@ -102,12 +143,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openApp() {
-        NSApp.activate(ignoringOtherApps: true)
-        openMainWindow?()
+        if useNotch { showNotch(); return }
+        if let window = DemoControl.mainWindow() {
+            window.orderFrontRegardless()
+        } else {
+            openMainWindow?()
+        }
     }
 
     @objc private func hideWidget() {
-        DemoControl.closeMainWindow()
+        if useNotch { notch?.hide() } else { DemoControl.closeMainWindow() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -142,7 +187,7 @@ struct AirPromptApp: App {
                 .environmentObject(store)
                 .background(WindowOpenRegistrar(delegate: delegate))
                 .onAppear {
-                    delegate.store = store
+                    delegate.attach(store)
                     store.bootstrap()
                 }
                 // airprompt://record — opened by a macOS Shortcut bound to a

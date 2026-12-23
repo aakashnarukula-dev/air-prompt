@@ -47,6 +47,14 @@ the Codex app's Resources directory.
 
 ## Daily use
 
+Right-click the **menu-bar waveform** and select **Use Notch Mode** to switch
+between the floating widget and a fixed strip at the top of the screen.
+The choice survives relaunches. The little character meditates when idle and cups its ear while recording.
+Click the waveform on its right to start or stop. The strip fits around the
+camera, or sits at the top center of the primary display if there is no notch.
+Use the menu to hide or show it. Switch back to the widget for the two manual
+paste buttons and the draggable window at its saved position.
+
 1. Drag anywhere on the widget, including the buttons, to move it. Click without dragging to use a button. It remembers a location per display.
 2. Click the waveform to start and stop, or double-tap Control. Grant Microphone and
    Speech Recognition when asked. Enable Dictation in System Settings if needed.

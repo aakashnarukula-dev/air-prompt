@@ -1,0 +1,65 @@
+import SwiftUI
+
+struct NotchView: View {
+    @ObservedObject var store: WidgetStore
+    let layout: NotchLayout
+    private var waveformColor: Color {
+        if store.isRecording { return .red }
+        if store.isProcessing { return .cyan }
+        if store.cleanupNotice != nil { return .orange }
+        return store.cleanGlow ? .mint : .white
+    }
+
+    private var status: String {
+        if store.isRecording { return "Stop recording" }
+        if store.isProcessing { return "Cleaning transcript" }
+        return store.cleanupNotice ?? store.fallbackReason ?? "Start recording"
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ListeningBuddy(meter: store.meter, listening: store.isRecording, happy: store.cleanGlow)
+                .frame(width: 42, height: min(36, layout.height - 2))
+                .offset(x: 3)
+                .frame(width: NotchLayout.wing, height: layout.height)
+
+            // Keep the entire camera region free of controls.
+            Color.clear.frame(width: layout.gap, height: layout.height)
+
+            Button { store.toggleRecording() } label: {
+                WaveformIcon(meter: store.meter, active: store.isRecording, color: waveformColor)
+                    .scaleEffect(0.74)
+                    .offset(x: -3)
+                    .frame(width: NotchLayout.wing, height: layout.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(store.isProcessing)
+            .accessibilityLabel(store.isProcessing ? "Cleaning transcript" :
+                (store.isRecording ? "Stop recording" : "Start recording"))
+            .help(status)
+        }
+        .background(NotchShape().fill(.black))
+        .ignoresSafeArea()
+    }
+}
+
+// The two concave shoulders meet the top edge tangentially.
+private struct NotchShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        let lip: CGFloat = 7
+        let r = min(13, max(0, h - lip))
+        var path = Path()
+        path.move(to: .zero)
+        path.addQuadCurve(to: CGPoint(x: lip, y: lip), control: CGPoint(x: lip, y: 0))
+        path.addLine(to: CGPoint(x: lip, y: h - r))
+        path.addQuadCurve(to: CGPoint(x: lip + r, y: h), control: CGPoint(x: lip, y: h))
+        path.addLine(to: CGPoint(x: w - lip - r, y: h))
+        path.addQuadCurve(to: CGPoint(x: w - lip, y: h - r), control: CGPoint(x: w - lip, y: h))
+        path.addLine(to: CGPoint(x: w - lip, y: lip))
+        path.addQuadCurve(to: CGPoint(x: w, y: 0), control: CGPoint(x: w - lip, y: 0))
+        path.closeSubpath()
+        return path
+    }
+}
