@@ -5,7 +5,7 @@ struct NotchView: View {
     let layout: NotchLayout
     @StateObject private var reactions = BuddyReactions()
     private static let waveformScale: CGFloat = 0.74
-    private static let buddyHeight: CGFloat = 24
+    private var buddyHeight: CGFloat { min(24, layout.height - 2) }
 
     var phase: ListeningBuddy.Phase {
         switch store.waveformState {
@@ -33,9 +33,9 @@ struct NotchView: View {
                 reactions.tap(recording: store.isRecording)
             } label: {
                 ListeningBuddy(meter: store.meter, phase: phase, tap: reactions.current)
-                    .frame(width: Self.buddyHeight * 64 / 56, height: Self.buddyHeight)
-                    .offset(x: 3)
-                    .frame(width: NotchLayout.wing, height: layout.height)
+                    .frame(width: buddyHeight * 64 / 56, height: buddyHeight)
+                    .offset(x: layout.gap == 0 ? 0 : 3)
+                    .frame(width: layout.wing, height: layout.height)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -52,8 +52,8 @@ struct NotchView: View {
             Button { store.toggleRecording() } label: {
                 WaveformIcon(meter: store.meter, state: store.displayedWaveformState)
                     .scaleEffect(Self.waveformScale)
-                    .offset(x: -3)
-                    .frame(width: NotchLayout.wing, height: layout.height)
+                    .offset(x: layout.gap == 0 ? 0 : -3)
+                    .frame(width: layout.wing, height: layout.height)
                     .contentShape(Rectangle())
             }
             .buttonStyle(NotchWaveformStyle())

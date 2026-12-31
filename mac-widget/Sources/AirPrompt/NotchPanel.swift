@@ -17,9 +17,8 @@ struct NotchLayout: Equatable {
             height = ceil(inset)
         } else {
             centerX = frame.midX
-            // Match the camera space on the MacBook and leave the outer
-            // control slots free for SyncShot and Nudge on external screens.
-            gap = 208
+            // Use the two middle slots of the four-control external strip.
+            gap = 0
             height = max(22, menuHeight)
         }
     }
@@ -30,10 +29,10 @@ struct NotchLayout: Equatable {
                   menuHeight: screen.frame.maxY - screen.visibleFrame.maxY)
     }
 
-    static let wing: CGFloat = 54
+    var wing: CGFloat { gap == 0 ? 44 : 54 }
 
     var frame: CGRect {
-        let width = gap + 2 * Self.wing
+        let width = gap + 2 * wing
         return CGRect(x: centerX - width / 2, y: top - height, width: width, height: height)
     }
 }

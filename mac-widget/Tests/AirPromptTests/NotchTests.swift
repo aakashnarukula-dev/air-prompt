@@ -6,23 +6,24 @@ import Testing
     let layout = NotchLayout(frame: CGRect(x: 0, y: 0, width: 1710, height: 1112), inset: 37.5,
         left: CGRect(x: 0, y: 1074.5, width: 751, height: 37.5),
         right: CGRect(x: 959, y: 1074.5, width: 751, height: 37.5))
-    #expect(layout.frame.minX + NotchLayout.wing == 751)
-    #expect(layout.frame.maxX - NotchLayout.wing == 959)
+    #expect(layout.frame.minX + layout.wing == 751)
+    #expect(layout.frame.maxX - layout.wing == 959)
     #expect(layout.frame.maxY == 1112)
     #expect(layout.height == 38)
     #expect(layout.frame.minY == 1074)
 }
 
-@Test func externalDisplayReservesTheSameControlSlots() {
+@Test func externalDisplayUsesTwoAdjacentControlSlots() {
     let screen = CGRect(x: -122, y: 1112, width: 1920, height: 1080)
     for bar: CGFloat in [0, 1, 24, 30, 38] {
         let layout = NotchLayout(frame: screen, inset: 0, left: nil, right: nil, menuHeight: bar)
         #expect(layout.frame.midX == screen.midX)
         #expect(layout.frame.maxY == screen.maxY)
-        #expect(layout.frame.width == 316)
-        #expect(layout.gap == 208)
+        #expect(layout.frame.width == 88)
+        #expect(layout.gap == 0)
         #expect(layout.height == max(22, bar))
-        #expect(layout.frame.maxX < screen.midX + 176) // Nudge bell
+        #expect(layout.frame.minX == screen.midX - 44)
+        #expect(layout.frame.maxX == screen.midX + 44)
     }
 }
 
