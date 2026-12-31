@@ -63,8 +63,12 @@ import Testing
     #expect(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
     let drag = try #require(host.gestureRecognizers.compactMap { $0 as? WidgetDrag }.first)
     #expect(abs(window.frame.width - 135.2) < 1)
+    // AppKit may center on another display than the one restored at launch.
+    let target = try #require(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? window.screen)
+    window.setFrameOrigin(CGPoint(x: target.visibleFrame.midX - window.frame.width / 2,
+                                  y: target.visibleFrame.midY - window.frame.height / 2))
     let screen = try #require(window.screen)
-    window.center()
+    #expect(screen == target)
     let from = window.frame.origin
     func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
         let event = try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y),

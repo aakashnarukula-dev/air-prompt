@@ -48,7 +48,7 @@ the Codex app's Resources directory.
 ## Daily use
 
 Right-click the **menu-bar waveform** and select **Use Notch Mode** to switch
-from the floating widget to a fixed strip at the top of the screen. Select
+from the floating widget to a strip at the top of each display. Select
 **Use Widget** to switch back, or **Hide Notch** to hide the strip temporarily.
 The choice survives relaunches. The character naps when idle, with little mint
 Zs drifting from its mouth. It cups its ear when listening.
@@ -57,7 +57,8 @@ After successful cleanup, the mint waveform glow fades in 0.6 seconds.
 The character raises both hands, bounces and settles back to sleep.
 With Reduce Motion enabled, the poses and processing waveform stay still.
 Click the waveform on its right to start or stop. The strip fits around the
-camera, or sits at the top center of the primary display if there is no notch.
+camera and mirrors the same controls in each external display’s menu bar.
+All displays share one recording session. You can start on one and stop on another.
 The floating widget has two manual paste buttons and remembers its position
 when you drag it.
 

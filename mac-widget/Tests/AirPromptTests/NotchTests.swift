@@ -13,30 +13,46 @@ import Testing
     #expect(layout.frame.minY == 1074)
 }
 
-@Test func notchlessDisplayHasCompactCenteredStrip() {
-    let screen = CGRect(x: -1440, y: 80, width: 1440, height: 800)
-    let layout = NotchLayout(frame: screen, inset: 0, left: nil, right: nil)
-    #expect(layout.frame.midX == screen.midX)
-    #expect(layout.frame.maxY == screen.maxY)
-    #expect(layout.frame.width == 2 * NotchLayout.wing)
-    #expect(layout.gap == 0)
-    #expect(layout.frame.height == layout.height)
+@Test func externalDisplayReservesTheSameControlSlots() {
+    let screen = CGRect(x: -122, y: 1112, width: 1920, height: 1080)
+    for bar: CGFloat in [0, 1, 24, 30, 38] {
+        let layout = NotchLayout(frame: screen, inset: 0, left: nil, right: nil, menuHeight: bar)
+        #expect(layout.frame.midX == screen.midX)
+        #expect(layout.frame.maxY == screen.maxY)
+        #expect(layout.frame.width == 316)
+        #expect(layout.gap == 208)
+        #expect(layout.height == max(22, bar))
+        #expect(layout.frame.maxX < screen.midX + 176) // Nudge bell
+    }
 }
 
-@Test @MainActor func notchStaysNonactivatingAcrossHideAndShow() throws {
+@Test @MainActor func notchTracksDisplaysAndRespectsHide() throws {
     _ = NSApplication.shared
-    let screen = try #require(NotchController.screen)
+    let screens = NSScreen.screens
+    let first = try #require(screens.first)
     let controller = NotchController(store: WidgetStore())
+    func visible() -> [NSWindow] {
+        NSApp.windows.filter { $0.identifier?.rawValue == "airprompt-notch" && $0.isVisible }
+    }
     controller.show()
     defer { controller.hide() }
-    let panel = try #require(NSApp.windows.first { $0.identifier?.rawValue == "airprompt-notch" })
-    #expect(panel.styleMask.contains(.nonactivatingPanel))
-    #expect(!panel.canBecomeKey && !panel.canBecomeMain)
-    #expect(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
-    #expect(panel.frame == NotchLayout(screen: screen).frame)
-    controller.hide()
-    #expect(!controller.isVisible)
     controller.show()
-    #expect(panel.isVisible)
-    #expect(!panel.isKeyWindow)
+    #expect(visible().count == screens.count)
+    for screen in screens {
+        let panel = try #require(visible().first { $0.frame == NotchLayout(screen: screen).frame })
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isKeyWindow)
+        #expect(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
+    }
+    controller.updateDisplays([first])
+    #expect(visible().count == 1)
+    controller.updateDisplays([])
+    #expect(visible().isEmpty)
+    controller.updateDisplays(screens)
+    #expect(visible().count == screens.count)
+    controller.hide()
+    controller.updateDisplays(screens)
+    #expect(!controller.isVisible && visible().isEmpty)
+    controller.show()
+    #expect(visible().count == screens.count)
 }
